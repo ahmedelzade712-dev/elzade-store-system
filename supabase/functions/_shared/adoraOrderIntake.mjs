@@ -34,7 +34,7 @@ export function classifySaleText(text) {
   return {kind:"candidate",items,total,paymentReviewRequired:total===0};
 }
 
-export function collectOrderEchoes(payload,pageId) {
+export function collectOrderEchoes(payload,pageId,pilotPsid) {
   const candidates=[],issues=[];
   if(!payload || payload.object!=="page" || !Array.isArray(payload.entry))return {candidates,issues};
   for(const entry of payload.entry){
@@ -42,6 +42,8 @@ export function collectOrderEchoes(payload,pageId) {
     for(const event of entry.messaging){
       const m=event?.message;
       if(m?.is_echo!==true || event?.sender?.id!==pageId)continue;
+      if(pilotPsid!==undefined && event?.recipient?.id!==pilotPsid)continue;
+      if(m.attachments != null && (!Array.isArray(m.attachments) || m.attachments.length))continue;
       const parsed=classifySaleText(m.text);
       if(parsed.kind==="ignore")continue;
       const psid=event?.recipient?.id;

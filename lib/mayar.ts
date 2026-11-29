@@ -393,3 +393,24 @@ export async function mayarSaveShipment(
 
   return data.saveShipment;
 }
+
+export async function mayarFindShipmentByReference(token: string, reference: string) {
+  type Shipment = { id: number; code: string; refNumber: string; trackingUrl: string | null };
+  const query = `
+    query FindMayarShipment($input: ListShipmentsFilterInput, $first: Int!, $page: Int) {
+      listShipments(input: $input, first: $first, page: $page) {
+        paginatorInfo { hasMorePages }
+        data { id code refNumber trackingUrl }
+      }
+    }
+  `;
+  const data = await mayarGraphql<{
+    listShipments: { paginatorInfo: { hasMorePages: boolean }; data: Shipment[] };
+  }>(query, { input: { search: reference }, first: 100, page: 1 }, token);
+  const result = data.listShipments;
+  if (result?.paginatorInfo?.hasMorePages !== false || !Array.isArray(result.data)) return null;
+  const matches = result.data.filter((shipment) => shipment.refNumber === reference);
+  const shipment = matches.length === 1 ? matches[0] : null;
+  return shipment && Number.isInteger(shipment.id) && shipment.id > 0 &&
+    typeof shipment.code === "string" && shipment.code.trim() ? shipment : null;
+}

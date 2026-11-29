@@ -1,0 +1,297 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHmac } from "node:crypto";
+import { createEchoWebhook } from "../supabase/functions/_shared/adoraOrderWebhook.mjs";
+import { createGraphClient } from "../supabase/functions/_shared/adoraOrderGraph.mjs";
+import { processNextEcho, cleanCompletedEchoLabels } from "../supabase/functions/_shared/adoraOrderWorker.mjs";
+
+const pageId = "100";
+const psid = "200";
+const appSecret = "local-fixture";
+const url = "https://local.invalid/";
+const sent = "2026-11-29T10:15:00Z";
+const candidateText = "الإجمالي 195 دينار\nD01/xl/2";
+
+function echo(mid, text = candidateText, overrides = {}) {
+  return {
+    sender: { id: pageId }, recipient: { id: psid }, timestamp: Date.parse(sent),
+    message: { mid, text, is_echo: true }, ...overrides,
+  };
+}
+
+function signed(events, secret = appSecret) {
+  const body = JSON.stringify({ object: "page", entry: [{ id: pageId, messaging: events }] });
+  return new Request(url, {
+    method: "POST", body,
+    headers: { "x-hub-signature-256": "sha256=" + createHmac("sha256", secret).update(body).digest("hex") },
+  });
+}
+
+test("signature, pilot binding, attachment ignore, and durability before acknowledgement", async () => {
+  const rows = new Map();
+  let accepted;
+  let unblock;
+  let processCount = 0;
+  const started = new Promise((resolve) => { accepted = resolve; });
+  const waitForStore = new Promise((resolve) => { unblock = resolve; });
+  const background = [];
+  const webhook = createEchoWebhook({
+    pageId, psid, appSecret, verifyToken: "verify", maintenanceToken: "maint",
+    async accept(batch) {
+      accepted();
+      await waitForStore;
+      for (const row of batch) rows.set(row.mid, row);
+    },
+    async process() { assert.ok(rows.size); processCount++; return false; },
+    async cleanup() {},
+    defer(work) { background.push(work); },
+  });
+
+  assert.equal(await (await webhook(new Request(url + "?hub.mode=subscribe&hub.verify_token=verify&hub.challenge=ok"))).text(), "ok");
+  assert.equal((await webhook(signed([echo("bad")], "incorrect"))).status, 403);
+  assert.equal((await webhook(signed([echo("")]))).status, 422);
+  assert.equal((await webhook(signed([
+    echo("other", undefined, { recipient: { id: "999" } }),
+    echo("ordinary", "أهلًا"),
+    echo("attached", undefined, { message: { is_echo: true, mid: "attached", text: candidateText, attachments: [{}] } }),
+  ]))).status, 200);
+  assert.equal(rows.size, 0);
+  let finished = false;
+  const request = webhook(signed([echo("sale")])).then((response) => { finished = true; return response; });
+  await started;
+  assert.equal(finished, false);
+  assert.equal(processCount, 0);
+  unblock();
+  assert.equal((await request).status, 200);
+  await Promise.all(background);
+  assert.equal(processCount, 1);
+  assert.equal(rows.get("sale").classification.total, 195);
+  assert.equal(Object.hasOwn(rows.get("sale"), "saleText"), false);
+  assert.equal((await webhook(signed([echo("sale")]))).status, 200);
+  assert.equal(rows.size, 1);
+  assert.equal((await webhook(new Request(url, { method: "POST", headers: { authorization: "Bearer maint" } }))).status, 204);
+});
+
+test("failed durable write returns 503 and schedules no work", async () => {
+  const webhook = createEchoWebhook({
+    pageId, psid, appSecret, async accept() { throw Error("Unavailable"); },
+    process() { assert.fail("must not run"); }, defer() { assert.fail("must not schedule"); },
+  });
+  assert.equal((await webhook(signed([echo("retry")]))).status, 503);
+});
+
+function fakeDb(tables, rpc) {
+  return {
+    rpc,
+    from(table) {
+      const filters = [];
+      let patch;
+      let single = false;
+      let cap = Infinity;
+      const query = {
+        select() { return query; },
+        update(values) { patch = values; return query; },
+        eq(key, value) { filters.push((row) => key === "orders.status" ? row.orders?.status === value : row[key] === value); return query; },
+        or(value) {
+          const numbers = value.match(/\d+/g);
+          filters.push((row) => numbers.includes(row.phone) || numbers.includes(row.phone2));
+          return query;
+        },
+        in(key, values) { filters.push((row) => values.includes(row[key])); return query; },
+        is(key, value) { filters.push((row) => (row[key] ?? null) === value); return query; },
+        not(key, operation, value) { assert.equal(operation, "is"); filters.push((row) => (row[key] ?? null) !== value); return query; },
+        lt(key, value) { filters.push((row) => row[key] < value); return query; },
+        gt(key, value) { filters.push((row) => row[key] > value); return query; },
+        limit(value) { cap = value; return query; },
+        order() { return query; },
+        single() { single = true; return query; },
+        async then(resolve) {
+          const rows = tables[table].filter((row) => filters.every((filter) => filter(row))).slice(0, cap);
+          if (patch) rows.forEach((row) => Object.assign(row, patch));
+          resolve({ data: structuredClone(single ? rows[0] : rows), error: null });
+        },
+      };
+      return query;
+    },
+  };
+}
+
+function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [] } = {}) {
+  const calls = [];
+  const labels = [{ id: "12", page_label_name: "make order" }, ...attached];
+  const pageLabels = [{ id: "14", page_label_name: "A1013" }, { id: "15", page_label_name: "765432" }];
+  const graph = createGraphClient({
+    token: "test-graph-token",
+    async fetchImpl(input, init) {
+      const { pathname, searchParams } = new URL(input);
+      const path = pathname.replace(/^\/v\d+\.\d+\//, "");
+      calls.push([init.method, path]);
+      if (path === "me") return Response.json({ id: pageId });
+      if (path === pageId + "/conversations") {
+        assert.equal(searchParams.get("user_id"), psid);
+        return Response.json({ data: [{ id: "thread_1", participants: { data: [{ id: pageId }, { id: psid, name: "Test customer" }] } }] });
+      }
+      if (path === "thread_1/messages") {
+        return Response.json({ data: [
+          { id: "sale", created_time: sent, from: { id: pageId }, message: text },
+          { id: "current", created_time: "2026-11-29T10:12:00Z", from: { id: psid }, message: "0912345678 " + address },
+          { id: "previous-sale", created_time: "2026-11-20T10:15:00Z", from: { id: pageId }, message: candidateText },
+          { id: "old", created_time: "2026-11-20T10:12:00Z", from: { id: psid }, message: "0944444444 مصراتة" },
+        ] });
+      }
+      if (path === psid + "/custom_labels") return Response.json({ data: labels });
+      if (path === pageId + "/custom_labels") return Response.json({ data: pageLabels });
+      const labelId = path.split("/")[0];
+      if (init.method === "POST") {
+        assert.equal(new URLSearchParams(init.body).get("user"), psid);
+        labels.push(pageLabels.find((label) => label.id === labelId));
+        return Response.json({ success: true });
+      }
+      if (init.method === "DELETE") {
+        assert.equal(searchParams.get("user"), psid);
+        const position = labels.findIndex((label) => label.id === labelId);
+        if (position >= 0) labels.splice(position, 1);
+        return Response.json({ success: true });
+      }
+      assert.fail("Unexpected Graph request " + path);
+    },
+  });
+  return { graph, labels, calls };
+}
+
+function workerFixture({ mayar = false, existingOrder = false } = {}) {
+  const event = {
+    page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
+    classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
+    order_id: existingOrder ? "order" : null,
+  };
+  const old = { page_id: pageId, psid, mid: "previous-sale", sent_at: "2026-11-20T10:15:00Z", label_id: "11", label_code: "A1012" };
+  const order = { id: "order", order_code: "A1013", courier_id: mayar ? null : "courier" };
+  const tables = {
+    adora_order_echo_inbox: [event, old],
+    cities: [{ id: "city", name: mayar ? "بنغازي" : "طرابلس (خاصة)", is_active: true, mayar_zone_id: mayar ? 3 : null }],
+    areas: [{ id: "area", city_id: "city", name: mayar ? "الليثي" : "الفرناج", is_active: true, mayar_subzone_id: mayar ? 4 : null }],
+    customers: [],
+    orders: [order],
+    agent_product_codes: [{ code: "D01", product_id: "product", color_name: "black", is_active: true }],
+    products: [{ id: "product", store_id: "store", is_active: true }],
+    product_variants: [{ id: "variant", store_id: "store", product_id: "product", color: "black", size: "XL", is_active: true, stock_quantity: 8, sale_price: 100, cost_price: 50 }],
+    stores: [{ id: "store", name: "Adora", is_active: true }],
+  };
+  let orderCalls = 0;
+  const db = fakeDb(tables, async (method, args) => {
+    if (method === "adora_claim_echo") {
+      assert.deepEqual(args, { p_page: pageId, p_psid: psid });
+      if (event.state === "completed") return { data: [] };
+      event.claim_token = "claim";
+      event.state = "processing";
+      return { data: [structuredClone(event)] };
+    }
+    assert.equal(method, "adora_create_echo_order");
+    assert.equal(args.p_order.phone, "0912345678");
+    assert.equal(args.p_order.plan.productsTotal, mayar ? 0 : 180);
+    assert.equal(args.p_order.plan.bankTransferAmount, mayar ? 200 : 0);
+    assert.equal(args.p_order.customerName, "Test customer");
+    assert.equal(args.p_order.plan.cart[0].quantity, 2);
+    orderCalls++;
+    event.order_id = "order";
+    return { data: "order" };
+  });
+
+  const graph = graphFixture({
+    text: mayar ? "الإجمالي 25 دينار\nD01/xl/2" : candidateText,
+    address: mayar ? "بنغازي الليثي" : "طرابلس الفرناج",
+    attached: [{ id: "11", page_label_name: "A1012" }, { id: "19", page_label_name: "A9000" }],
+  });
+  return { db, ...graph, event, old, order, orderCalls: () => orderCalls };
+}
+
+test("Tripoli creates once, verifies new label, then removes only the recorded old label", async () => {
+  const fixture = workerFixture();
+  const options = { ...fixture, pageId, psid, createOrders: true, actor: "actor", sendMayar: () => assert.fail("private courier") };
+  assert.equal(await processNextEcho(options), true);
+  assert.equal(await processNextEcho(options), false);
+  assert.equal(fixture.orderCalls(), 1);
+  assert.equal(fixture.event.state, "completed");
+  assert.ok(fixture.old.label_removed_at);
+  assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["make order", "A9000", "A1013"]);
+  const posted = fixture.calls.findIndex(([method]) => method === "POST");
+  const deleted = fixture.calls.findIndex(([method]) => method === "DELETE");
+  assert.deepEqual(fixture.calls.slice(posted + 1, deleted), [["GET", psid + "/custom_labels"], ["GET", psid + "/custom_labels"]]);
+});
+
+test("Mayar uncertain outcome stops before labeling, then resumes with the confirmed carrier code", async () => {
+  const fixture = workerFixture({ mayar: true, existingOrder: true });
+  let attempts = 0;
+  const options = {
+    ...fixture, pageId, psid, createOrders: true,
+    async sendMayar() {
+      if (++attempts === 1) throw Error("MAYAR_RECONCILIATION_REQUIRED");
+      fixture.order.mayar_shipment_code = "765432";
+      return "765432";
+    },
+  };
+  await processNextEcho(options);
+  assert.equal(fixture.event.state, "retry");
+  assert.equal(fixture.event.failure_stage, "shipment");
+  assert.equal(fixture.event.reason, "MAYAR_RECONCILIATION_REQUIRED");
+  assert.equal(fixture.labels.some((label) => label.page_label_name === "765432"), false);
+  await processNextEcho(options);
+  assert.equal(fixture.orderCalls(), 0);
+  assert.equal(fixture.event.state, "completed");
+  assert.ok(fixture.event.shipment_confirmed_at);
+  assert.equal(fixture.event.label_code, "765432");
+});
+
+test("cleanup waits 20 days after completion and retains MID and unrelated labels", async () => {
+  const fixture = workerFixture();
+  await processNextEcho({ ...fixture, pageId, psid, createOrders: true, actor: "actor" });
+  fixture.event.orders = { status: "delivered" };
+  fixture.event.completed_seen_at = "2026-11-01T00:00:00Z";
+  await cleanCompletedEchoLabels({ ...fixture, pageId, psid, now: new Date("2026-11-20T23:59:59Z") });
+  assert.equal(fixture.event.label_removed_at, undefined);
+  await cleanCompletedEchoLabels({ ...fixture, pageId, psid, now: new Date("2026-11-21T00:00:00Z") });
+  assert.ok(fixture.event.label_removed_at);
+  assert.equal(fixture.event.mid, "sale");
+  assert.equal(fixture.event.order_id, "order");
+  assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["make order", "A9000"]);
+});
+
+test("preview mode reads the targeted conversation without orders, shipments, or labels", async () => {
+  const fixture = workerFixture();
+  const options = { ...fixture, pageId, psid, sendMayar: () => assert.fail("dry run must not ship") };
+  assert.equal(await processNextEcho(options), true);
+  assert.equal(fixture.event.state, "dry_run_ready");
+  assert.equal(fixture.event.result.previewOnly, true);
+  assert.equal(fixture.orderCalls(), 0);
+  assert.ok(fixture.calls.every(([method]) => method === "GET"));
+});
+
+test("a failed old-label removal resumes without creating the order or sending the shipment again", async () => {
+  const fixture = workerFixture({ mayar: true, existingOrder: true });
+  let shipments = 0;
+  let removals = 0;
+  const options = {
+    ...fixture, pageId, psid, createOrders: true,
+    graph: {
+      ...fixture.graph,
+      async removeOrderLabel(args) {
+        if (++removals === 1) throw Error("TEMPORARY_GRAPH_FAILURE");
+        return fixture.graph.removeOrderLabel(args);
+      },
+    },
+    async sendMayar() {
+      shipments++;
+      fixture.order.mayar_shipment_code = "765432";
+      return "765432";
+    },
+  };
+  await processNextEcho(options);
+  assert.equal(fixture.event.failure_stage, "old_label");
+  assert.equal(fixture.event.label_code, "765432");
+  await processNextEcho(options);
+  assert.equal(fixture.event.state, "completed");
+  assert.equal(shipments, 1);
+  assert.equal(fixture.orderCalls(), 0);
+  assert.equal(fixture.calls.filter(([method]) => method === "POST").length, 1);
+});

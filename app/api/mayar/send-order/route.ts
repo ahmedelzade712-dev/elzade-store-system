@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  mayarFindShipmentByReference,
   mayarListShipmentTypes,
   mayarLogin,
   mayarSaveShipment,
@@ -89,6 +90,18 @@ async function recordIncludedShippingExpense(order: any) {
 }
 
 export async function GET(request: Request) {
+  return sendOrder(request, null);
+}
+
+export async function POST(request: Request) {
+  const claim = request.headers.get("x-adora-claim");
+  if (!claim || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(claim)) {
+    return NextResponse.json({ ok: false }, { status: 403 });
+  }
+  return sendOrder(request, claim);
+}
+
+async function sendOrder(request: Request, adoraClaim: string | null) {
   let loadedOrderId: string | null = null;
 
   try {
@@ -99,6 +112,7 @@ export async function GET(request: Request) {
      * /api/mayar/send-order?shipment-types=1
      */
     if (searchParams.get("shipment-types") === "1") {
+      if (adoraClaim) return NextResponse.json({ ok: false }, { status: 403 });
       const login = await mayarLogin();
       const shipmentTypes = await mayarListShipmentTypes(login.token);
 
@@ -130,6 +144,44 @@ export async function GET(request: Request) {
 
     if (orderError) throw new Error(orderError.message);
     if (!order) throw new Error("الطلب غير موجود");
+
+    if (order.adora_echo_managed) {
+      if (!adoraClaim) return NextResponse.json({ ok: false }, { status: 403 });
+      if (order.courier_id) return NextResponse.json({ ok: false }, { status: 403 });
+      const { data: event, error } = await supabaseAdmin.from("adora_order_echo_inbox")
+        .select("shipment_started_at")
+        .eq("order_id", order.id).eq("claim_token", adoraClaim).eq("state", "processing")
+        .maybeSingle();
+      if (error || !event) return NextResponse.json({ ok: false }, { status: 403 });
+      const carrierCode = order.mayar_shipment_code || order.mayar_code;
+      if (carrierCode) {
+        await recordIncludedShippingExpense(order);
+        return NextResponse.json({ ok: true, mayar_shipment_code: carrierCode });
+      }
+      if (event.shipment_started_at) {
+        const login = await mayarLogin();
+        const shipment = await mayarFindShipmentByReference(login.token, order.order_code);
+        if (!shipment) {
+          return NextResponse.json({ ok: false, reason: "MAYAR_RECONCILIATION_REQUIRED" }, { status: 409 });
+        }
+        const { error: reconciliationError } = await supabaseAdmin.from("orders").update({
+          mayar_status: "sent",
+          mayar_error: null,
+          mayar_sent_at: order.mayar_sent_at || event.shipment_started_at,
+          mayar_id: shipment.id,
+          mayar_shipment_id: shipment.id,
+          mayar_code: shipment.code,
+          mayar_shipment_code: shipment.code,
+          mayar_tracking_url: shipment.trackingUrl,
+        }).eq("id", order.id);
+        if (reconciliationError) throw Error("MAYAR_CODE_SAVE_FAILED");
+        await recordIncludedShippingExpense(order);
+        return NextResponse.json({ ok: true, mayar_shipment_code: shipment.code });
+      }
+      if (order.status !== "new") return NextResponse.json({ ok: false }, { status: 422 });
+    } else if (adoraClaim) {
+      return NextResponse.json({ ok: false }, { status: 403 });
+    }
 
     loadedOrderId = order.id;
 
@@ -330,6 +382,16 @@ export async function GET(request: Request) {
 
     const login = await mayarLogin();
 
+    if (adoraClaim) {
+      const { data: claimed, error } = await supabaseAdmin.from("adora_order_echo_inbox")
+        .update({ shipment_started_at: new Date().toISOString() })
+        .eq("order_id", order.id).eq("claim_token", adoraClaim).eq("state", "processing")
+        .is("shipment_started_at", null).select("mid").maybeSingle();
+      if (error || !claimed) {
+        return NextResponse.json({ ok: false, reason: "MAYAR_RECONCILIATION_REQUIRED" }, { status: 409 });
+      }
+    }
+
     const shipment = await mayarSaveShipment(
       login.token,
       {
@@ -361,6 +423,10 @@ export async function GET(request: Request) {
         }${notes ? " - " + notes : ""}`,
       }
     );
+
+    if (adoraClaim && (!shipment?.code || !Number.isInteger(shipment.id))) {
+      throw Error("MAYAR_CODE_NOT_CONFIRMED");
+    }
 
     const updatePayload: Record<string, any> = {
       mayar_status: "sent",
@@ -410,7 +476,12 @@ export async function GET(request: Request) {
       );
     }
 
+    if (adoraClaim) loadedOrderId = null;
     await recordIncludedShippingExpense(order);
+
+    if (adoraClaim) {
+      return NextResponse.json({ ok: true, mayar_shipment_code: shipment.code });
+    }
 
     return NextResponse.json({
       ok: true,
@@ -454,7 +525,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: errorMessage,
+        error: adoraClaim ? "MAYAR_ERP_REQUEST_FAILED" : errorMessage,
       },
       { status: 500 }
     );

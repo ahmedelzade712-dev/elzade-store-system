@@ -3,7 +3,7 @@ import { classifySaleText } from "./adoraOrderIntake.mjs";
 import { currentSaleMessages, extractContact } from "./adoraOrderContact.mjs";
 import { shippingRate, planAmounts } from "./adoraOrderPricing.mjs";
 function review(reason){return {state:"review",reason,result:null};}
-export async function prepareSalePreview({db,graph,event}){
+export async function prepareSalePreview({db,graph,event,includeOrder=false}){
  if(event.classification?.kind!=="candidate")return review(event.classification?.reason||"NOT_SALE_CANDIDATE");
  if(!event.mid||!event.psid||!event.page_id)return review("INVALID_EVENT_IDENTITY");
  const me=await graph.request("me",{fields:"id"});
@@ -58,5 +58,9 @@ export async function prepareSalePreview({db,graph,event}){
  const labelRows=await graph.readLabels(event.psid);
  // Store only a compact preview, not the conversation or full phone numbers.
  const result={previewOnly:true,conversationId:history.conversationId,customerNameAvailable:Boolean(history.customerName),phoneCount:phones.length,phoneSuffixes:phones.map(n=>n.slice(-4)),city:contact.city,area:contact.area,store:stores[0].name,items:event.classification.items,plan,makeOrderPresent:labelRows.some(l=>l.page_label_name==="make order")};
- return {state:"dry_run_ready",reason:null,result};
+ const order=includeOrder?{
+  customerName:history.customerName,phone:contact.phone,phone2:contact.phone2,
+  cityId:contact.cityId,areaId:contact.areaId,city:contact.city,area:contact.area,storeId,plan
+ }:null;
+ return {state:"dry_run_ready",reason:null,result,order};
 }

@@ -1,4 +1,8 @@
 /** Graph adapter: targeted conversations; bounded cursor paging; no raw response or token logging. Label mutations require a verified ERP/carrier code at the caller. */
+import { classifySaleText } from "./adoraOrderIntake.mjs";
+
+const orderCodePattern = /^[A-Za-z]?\d+$/;
+
 export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
  if(typeof token!=="string"||!token.trim()||!/^v\d+\.\d+$/.test(version))throw Error("GRAPH_CONFIGURATION_MISSING");
  async function request(path,params={},method="GET"){
@@ -36,7 +40,11 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   const messages=await readPages(thread.id+"/messages",{fields:"id,from,message,created_time",limit:100},{maxPages:10,stop:(rows)=>{
    const ts=rows.map(x=>Date.parse(x.created_time));
    if(ts.some(x=>!Number.isFinite(x))||ts.some((x,i)=>i>0&&x>ts[i-1]))throw Error("MESSAGE_ORDER_NOT_VERIFIED");
-   return boundary!==null&&rows.some(x=>x.id===mid)&&ts.some(x=>x<boundary);
+   const anchorIndex=rows.findIndex(x=>x.id===mid&&x.from?.id===pageId);
+   if(anchorIndex<0)return false;
+   if(boundary!==null)return ts.some(x=>x<boundary);
+   const priorIndex=rows.findIndex((x,i)=>ts[i]<ts[anchorIndex]&&x.from?.id===pageId&&classifySaleText(x.message).kind==="candidate");
+   return priorIndex>=0&&ts.at(-1)<ts[priorIndex];
   }});
   if(!messages.complete)throw Error("SALE_HISTORY_LIMIT");
   if(!messages.data.some(x=>x.id===mid&&x.from?.id===pageId))throw Error("SALE_MID_NOT_VERIFIED");
@@ -48,7 +56,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   return r.data;
  }
  async function ensureOrderLabel({pageId,psid,orderCode,oldLabelId=null}){
-  if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||!/^[A-Z]?\d+$/.test(orderCode))throw Error("INVALID_LABEL_REQUEST");
+  if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||!orderCodePattern.test(orderCode))throw Error("INVALID_LABEL_REQUEST");
   const current=await readLabels(psid),attached=current.filter(x=>x.page_label_name===orderCode);
   if(attached.length>1)throw Error("ATTACHED_LABEL_AMBIGUOUS");
   let id=attached[0]?.id;
@@ -67,7 +75,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(!verified.some(x=>x.id===id&&x.page_label_name===orderCode))throw Error("NEW_LABEL_NOT_VERIFIED");
   if(oldLabelId&&oldLabelId!==id&&verified.some(x=>x.id===oldLabelId)){
    const old=verified.find(x=>x.id===oldLabelId);
-   if(!/^[A-Z]?\d+$/.test(old.page_label_name??""))throw Error("OLD_LABEL_NOT_ORDER_CODE");
+   if(!orderCodePattern.test(old.page_label_name??""))throw Error("OLD_LABEL_NOT_ORDER_CODE");
    const removed=await request(oldLabelId+"/label",{user:psid},"DELETE");
    if(removed?.success!==true)throw Error("OLD_LABEL_REMOVE_UNCONFIRMED");
    verified=await readLabels(psid);
@@ -75,5 +83,13 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   }
   return {labelId:id,verified:true,makeOrderPresent:verified.some(x=>x.page_label_name==="make order")};
  }
- return {request,readConversation,readLabels,ensureOrderLabel};
+ async function removeOrderLabel({psid,labelId,orderCode}){
+  const labels=await readLabels(psid);
+  const attached=labels.find(label=>label.id===labelId);
+  if(!attached)return;
+  if(attached.page_label_name!==orderCode||!orderCodePattern.test(orderCode)||!/^\d+$/.test(labelId))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
+  await request(labelId+"/label",{user:psid},"DELETE");
+  if((await readLabels(psid)).some(label=>label.id===labelId))throw Error("LABEL_REMOVAL_NOT_VERIFIED");
+ }
+ return {request,readConversation,readLabels,ensureOrderLabel,removeOrderLabel};
 }
