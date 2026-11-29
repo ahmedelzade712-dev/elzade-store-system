@@ -103,6 +103,7 @@ export default function OrdersPage() {
       .select(`
         id,
         order_code,
+        adora_echo_managed,
         status,
         total_amount,
         total_cost,
@@ -391,6 +392,10 @@ export default function OrdersPage() {
   }
 
   function openEdit(order: any) {
+    if (order.adora_echo_managed) {
+      setMessage("تعديل طلب Adora التجريبي من هذه الشاشة غير متاح. راجع مسؤول الاختبار.");
+      return;
+    }
     setEditOrder(order);
     setEditCustomerName(order.customers?.name || "");
     setEditPhone(order.customers?.phone || "");
@@ -756,6 +761,11 @@ export default function OrdersPage() {
 
   async function handleDeleteOrder() {
     if (!deleteOrder) return;
+    if (deleteOrder.adora_echo_managed) {
+      setDeleteOrder(null);
+      setMessage("استخدم إجراء تنظيف Adora التجريبي لحذف هذا الطلب وإرجاع مخزونه وحركاته المالية.");
+      return;
+    }
 
     setMessage("جاري حذف الطلب وإرجاع المنتجات للمخزون...");
 

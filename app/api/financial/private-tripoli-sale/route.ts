@@ -95,6 +95,7 @@ export async function POST(request: Request) {
         .select(`
           id,
           order_code,
+          adora_echo_managed,
           store_id,
           total_amount,
           shipping_fee,
@@ -125,6 +126,13 @@ export async function POST(request: Request) {
 
     if (!order) {
       throw new Error("الطلب غير موجود");
+    }
+
+    if (order.adora_echo_managed) {
+      return NextResponse.json(
+        { ok: false, error: "سجّل تسليم طلب Adora من مسار طرابلس الخاصة لتسوية حركاته المالية." },
+        { status: 409 }
+      );
     }
 
     const customerRecord = asOne(order.customers);

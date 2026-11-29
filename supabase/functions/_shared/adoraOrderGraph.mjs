@@ -81,15 +81,26 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    verified=await readLabels(psid);
    if(verified.some(x=>x.id===oldLabelId)||!verified.some(x=>x.id===id&&x.page_label_name===orderCode))throw Error("OLD_LABEL_REMOVE_NOT_VERIFIED");
   }
-  return {labelId:id,verified:true,makeOrderPresent:verified.some(x=>x.page_label_name==="make order")};
+  const makeOrder=verified.filter(x=>x.page_label_name==="make order");
+  const makeOrderLabelId=makeOrder.length===1&&/^\d+$/.test(makeOrder[0].id)?makeOrder[0].id:null;
+  return {labelId:id,verified:true,makeOrderPresent:makeOrder.length>0,makeOrderLabelId};
  }
- async function removeOrderLabel({psid,labelId,orderCode}){
+ async function removeTrackedLabel({psid,labelId,name,beforeRemove}){
   const labels=await readLabels(psid);
   const attached=labels.find(label=>label.id===labelId);
-  if(!attached)return;
-  if(attached.page_label_name!==orderCode||!orderCodePattern.test(orderCode)||!/^\d+$/.test(labelId))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
+  if(!attached)return true;
+  if(attached.page_label_name!==name||!/^\d+$/.test(labelId))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
+  if(beforeRemove&&!await beforeRemove())return false;
   await request(labelId+"/label",{user:psid},"DELETE");
   if((await readLabels(psid)).some(label=>label.id===labelId))throw Error("LABEL_REMOVAL_NOT_VERIFIED");
+  return true;
  }
- return {request,readConversation,readLabels,ensureOrderLabel,removeOrderLabel};
+ async function removeOrderLabel({psid,labelId,orderCode}){
+  if(!orderCodePattern.test(orderCode))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
+  return removeTrackedLabel({psid,labelId,name:orderCode});
+ }
+ async function removeMakeOrderLabel({psid,labelId,beforeRemove}){
+  return removeTrackedLabel({psid,labelId,name:"make order",beforeRemove});
+ }
+ return {request,readConversation,readLabels,ensureOrderLabel,removeOrderLabel,removeMakeOrderLabel};
 }

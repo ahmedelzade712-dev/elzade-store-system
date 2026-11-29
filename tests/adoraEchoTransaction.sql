@@ -8,8 +8,8 @@ create table public.cities(id uuid primary key, name text, is_active boolean, ma
 create table public.areas(id uuid primary key, city_id uuid references cities, name text, is_active boolean, mayar_subzone_id integer);
 create table public.couriers(id uuid primary key default gen_random_uuid(), is_active boolean, sort_order integer);
 create table public.profiles(id uuid primary key);
-create table public.customers(id uuid primary key default gen_random_uuid(), name text not null, phone text not null, phone2 text, city_id uuid references cities, area_id uuid references areas, meta_link text);
-create type public.order_status as enum ('new','delivered');
+create table public.customers(id uuid primary key default gen_random_uuid(), name text not null, phone text not null, phone2 text, city_id uuid references cities, area_id uuid references areas, meta_link text, address text);
+create type public.order_status as enum ('new','shipped','delivered','returned');
 create table public.orders(
   id uuid primary key default gen_random_uuid(), store_id uuid not null references stores,
   customer_id uuid not null references customers, courier_id uuid references couriers,
@@ -19,7 +19,9 @@ create table public.orders(
   mayar_sent_pieces_count integer not null default 1, mayar_return_pieces_count integer not null default 0,
   mayar_openable boolean not null default true, mayar_shipping_included boolean not null default false,
   mayar_shipping_amount numeric not null default 0, mayar_bank_transfer_amount numeric not null default 0,
-  mayar_bank_transfer_recorded boolean not null default false, exchange_return_received boolean not null default false
+  mayar_bank_transfer_recorded boolean not null default false, exchange_return_received boolean not null default false,
+  created_at timestamptz default now(), mayar_delivery_result text, mayar_id integer, mayar_shipment_id integer,
+  mayar_code text, mayar_shipment_code text, exchange_original_order_id uuid references orders
 );
 create table public.products(id uuid primary key, store_id uuid references stores, is_active boolean);
 create table public.product_variants(
@@ -28,7 +30,7 @@ create table public.product_variants(
 );
 create table public.agent_product_codes(code text primary key, product_id uuid references products, color_name text, is_active boolean);
 create table public.order_items(
-  id uuid primary key default gen_random_uuid(), order_id uuid not null references orders,
+  id uuid primary key default gen_random_uuid(), order_id uuid not null references orders on delete cascade,
   variant_id uuid not null references product_variants, quantity integer not null,
   unit_price numeric(12,2) not null, unit_cost numeric(12,2) not null, is_trial_item boolean, trial_kept boolean
 );
@@ -39,10 +41,27 @@ create table public.inventory_movements(
 );
 create table public.financial_transactions(
   id uuid primary key default gen_random_uuid(), store_id uuid references stores,
-  order_id uuid references orders, transaction_type text, direction text, category text,
+  order_id uuid references orders on delete set null, transaction_type text, direction text, category text,
   amount numeric check (amount >= 0), description text, source_key text unique,
-  is_system_generated boolean, occurred_at timestamptz, metadata jsonb
+  is_system_generated boolean, occurred_at timestamptz, metadata jsonb,
+  reversed_transaction_id uuid references financial_transactions
 );
+create table public.order_returns(order_id uuid references orders on delete restrict);
+create table public.inventory_return_guards(return_key text primary key);
+create function public.restore_inventory_once(
+  p_return_key text, p_variant_id uuid, p_quantity integer, p_movement_type text, p_reason text
+) returns boolean language plpgsql set search_path = public as $$
+declare before_stock integer;
+begin
+  insert into inventory_return_guards values (p_return_key) on conflict do nothing;
+  if not found then return false; end if;
+  select stock_quantity into strict before_stock from product_variants where id=p_variant_id for update;
+  update product_variants set stock_quantity=before_stock+p_quantity where id=p_variant_id;
+  insert into inventory_movements(variant_id,movement_type,quantity_change,quantity_before,quantity_after,reason)
+    values(p_variant_id,p_movement_type,p_quantity,before_stock,before_stock+p_quantity,p_reason);
+  return true;
+end;
+$$;
 create table public.adora_order_echo_inbox(
   page_id text not null, mid text not null, psid text not null, sent_at timestamptz not null,
   received_at timestamptz not null default now(), classification jsonb not null,
@@ -52,6 +71,7 @@ create table public.adora_order_echo_inbox(
 );
 
 \ir ../supabase/migrations/20261129154724_adora_echo_order_transaction.sql
+\ir ../supabase/migrations/20261129173929_adora_echo_pilot_cleanup.sql
 
 insert into stores values ('00000000-0000-0000-0000-000000000001','Adora',true);
 insert into cities values
@@ -88,7 +108,7 @@ $$;
 create function pg_temp.receive_echo(mid text, total numeric, quantity integer default 2, extra jsonb default '[]')
 returns void language sql as $$
   insert into adora_order_echo_inbox(page_id,mid,psid,sent_at,classification)
-  values ('1',mid,'2',clock_timestamp(),jsonb_build_object('kind','candidate','total',total,
+  values ('1',mid,'2',clock_timestamp() - interval '1 day',jsonb_build_object('kind','candidate','total',total,
     'items',jsonb_build_array(jsonb_build_object('code','D01','size','XL','quantity',quantity)) || extra));
 $$;
 
@@ -186,4 +206,5 @@ begin
     then raise exception 'unexpected writes'; end if;
 end;
 $$;
+\ir adoraEchoPilotReview.sql
 rollback;

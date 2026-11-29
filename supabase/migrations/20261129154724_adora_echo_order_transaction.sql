@@ -7,6 +7,11 @@ alter table public.adora_order_echo_inbox
   add column failure_stage text,
   add column label_id text,
   add column label_code text,
+  add column make_order_label_id text,
+  add column make_order_released_at timestamptz,
+  add column purged_order_id uuid unique,
+  add column purged_order_code text unique,
+  add column purged_at timestamptz,
   add column label_removed_at timestamptz,
   add column completed_seen_at timestamptz,
   add column shipment_started_at timestamptz,
@@ -15,7 +20,7 @@ alter table public.adora_order_echo_inbox
 alter table public.adora_order_echo_inbox
   drop constraint adora_order_echo_inbox_state_check,
   add constraint adora_order_echo_inbox_state_check check (
-    state in ('received', 'processing', 'dry_run_ready', 'review', 'retry', 'completed')
+    state in ('received', 'processing', 'dry_run_ready', 'review', 'retry', 'completed', 'purged')
   );
 
 create index adora_echo_pending_idx
@@ -58,6 +63,7 @@ declare
 begin
   select * into strict event from public.adora_order_echo_inbox e
     where e.page_id = p_page and e.mid = p_mid for update;
+  if event.purged_at is not null then raise exception 'PILOT_ORDER_ALREADY_PURGED'; end if;
   if event.order_id is not null then return event.order_id; end if;
   if p_claim is null or event.claim_token is distinct from p_claim
     or event.state <> 'processing' or event.classification->>'kind' <> 'candidate' then
@@ -140,22 +146,27 @@ begin
   if bank is distinct from (plan->>'bankTransferAmount')::numeric then raise exception 'CATALOG_PRICE_CHANGED'; end if;
   collected := case when total = 0 then 0 else fee end;
 
-  select coalesce(max(substring(o.order_code from 2)::bigint), 0) + 1 into seq
-    from public.orders o where o.order_code ~ '^A[0-9]+$';
+  select coalesce(max(substring(codes.code from 2)::bigint), 0) + 1 into seq
+    from (
+      select o.order_code as code from public.orders o
+      union all select e.purged_order_code from public.adora_order_echo_inbox e
+    ) codes where codes.code ~ '^A[0-9]+$';
   code := 'A' || lpad(seq::text, greatest(3, length(seq::text)), '0');
 
-  insert into public.customers (name, phone, phone2, city_id, area_id, meta_link)
-    values (name, buyer_phone, buyer_phone2, city, area, '') returning id into customer;
+  insert into public.customers (name, phone, phone2, city_id, area_id, meta_link, address)
+    values (name, buyer_phone, buyer_phone2, city, area, '',
+      case when p_order->>'city' = p_order->>'area' then p_order->>'city'
+        else concat_ws(' - ', p_order->>'city', p_order->>'area') end) returning id into customer;
   insert into public.orders (
     store_id, customer_id, courier_id, order_code, status, total_amount, total_cost, shipping_fee,
     mayar_parcel_type, mayar_sent_pieces_count, mayar_return_pieces_count, mayar_openable,
     mayar_shipping_included, mayar_shipping_amount, mayar_bank_transfer_amount,
-    mayar_bank_transfer_recorded, exchange_return_received, created_by, adora_echo_managed
+    mayar_bank_transfer_recorded, exchange_return_received, created_by, adora_echo_managed, created_at
   ) values (
     store, customer, courier, code, 'new', product_total, cost_total, case when private then collected else 0 end,
     'full_delivery', case when private then 1 else pieces end, 0, true,
     not private and total = 0, case when not private and total = 0 then fee else 0 end,
-    case when private then 0 else bank end, not private and bank > 0, false, p_actor, true
+    case when private then 0 else bank end, not private and bank > 0, false, p_actor, true, event.sent_at
   ) returning id into created_order_id;
 
   for item in select * from jsonb_to_recordset(cart)
@@ -179,9 +190,9 @@ begin
     ) values (
       store, created_order_id, 'sale', 'credit', 'مبيعات', bank, 'تحويل بنكي لطلب ' || code,
       'order:' || created_order_id || case when private then ':private_tripoli_bank_transfer' else ':mayar_bank_transfer' end,
-      true, now(), jsonb_build_object(
+      true, event.sent_at, jsonb_build_object(
         'order_code', code, 'payment_type', 'bank_transfer', 'credited_immediately', true,
-        'shipping_company', plan->>'channel', 'bank_transfer_amount', bank,
+        'shipping_company', plan->>'channel', 'bank_transfer_amount', bank, 'delivery_rate', fee,
         'mayar_collection_amount', case when private then null else 0 end)
     );
   end if;

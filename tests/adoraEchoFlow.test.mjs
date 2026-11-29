@@ -93,6 +93,10 @@ function fakeDb(tables, rpc) {
         update(values) { patch = values; return query; },
         eq(key, value) { filters.push((row) => key === "orders.status" ? row.orders?.status === value : row[key] === value); return query; },
         or(value) {
+          if (value.startsWith("label_removed_at.")) {
+            filters.push((row) => !row.label_removed_at || (row.make_order_label_id && !row.make_order_released_at));
+            return query;
+          }
           const numbers = value.match(/\d+/g);
           filters.push((row) => numbers.includes(row.phone) || numbers.includes(row.phone2));
           return query;
@@ -159,7 +163,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
   return { graph, labels, calls };
 }
 
-function workerFixture({ mayar = false, existingOrder = false } = {}) {
+function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup = () => true } = {}) {
   const event = {
     page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
     classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
@@ -180,6 +184,7 @@ function workerFixture({ mayar = false, existingOrder = false } = {}) {
   };
   let orderCalls = 0;
   const db = fakeDb(tables, async (method, args) => {
+    if (method === "adora_make_order_cleanup_allowed") return { data: allowMakeCleanup() };
     if (method === "adora_claim_echo") {
       assert.deepEqual(args, { p_page: pageId, p_psid: psid });
       if (event.state === "completed") return { data: [] };
@@ -254,7 +259,36 @@ test("cleanup waits 20 days after completion and retains MID and unrelated label
   assert.ok(fixture.event.label_removed_at);
   assert.equal(fixture.event.mid, "sale");
   assert.equal(fixture.event.order_id, "order");
+  assert.ok(fixture.event.make_order_released_at);
+  assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["A9000"]);
+});
+
+test("make order is retained when a newer sale appears during cleanup", async () => {
+  let guardCalls = 0;
+  const fixture = workerFixture({ allowMakeCleanup: () => ++guardCalls === 1 });
+  await processNextEcho({ ...fixture, pageId, psid, createOrders: true, actor: "actor" });
+  fixture.event.orders = { status: "delivered" };
+  fixture.event.completed_seen_at = "2026-11-01T00:00:00Z";
+  await cleanCompletedEchoLabels({ ...fixture, pageId, psid, now: new Date("2026-11-21T00:00:00Z") });
+  assert.ok(fixture.event.label_removed_at);
+  assert.equal(fixture.event.make_order_released_at, undefined);
+  assert.equal(guardCalls, 2);
   assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["make order", "A9000"]);
+});
+
+test("maintenance with no saved event never initializes Graph", async () => {
+  const db = fakeDb({ adora_order_echo_inbox: [] }, async (method) => {
+    assert.equal(method, "adora_claim_echo");
+    return { data: [] };
+  });
+  const graph = new Proxy({}, { get() { assert.fail("maintenance must not scan Meta"); } });
+  const webhook = createEchoWebhook({
+    pageId, psid, maintenanceToken: "fixture-only",
+    process: () => processNextEcho({ db, graphFactory: () => assert.fail("empty inbox"), pageId, psid }),
+    cleanup: () => cleanCompletedEchoLabels({ db, graph, pageId, psid }),
+  });
+  const response = await webhook(new Request(url, { method: "POST", headers: { authorization: "Bearer fixture-only" } }));
+  assert.equal(response.status, 204);
 });
 
 test("preview mode reads the targeted conversation without orders, shipments, or labels", async () => {

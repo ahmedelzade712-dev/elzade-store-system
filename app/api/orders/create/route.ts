@@ -49,7 +49,14 @@ async function generateOrderCode(storeId: string) {
     return Math.max(max, Number(match[1] || 0));
   }, 0);
 
-  const nextNumber = maxNumber + 1;
+  let archivedNumber = 0;
+  if (prefix === "A") {
+    const { data, error } = await supabaseAdmin.rpc("adora_latest_purged_order_number");
+    // Older ERP installations can still create orders before the pilot migration.
+    if (error && error.code !== "PGRST202") throw new Error(error.message);
+    archivedNumber = asNumber(data);
+  }
+  const nextNumber = Math.max(maxNumber, archivedNumber) + 1;
   const padded =
     nextNumber < 1000
       ? String(nextNumber).padStart(3, "0")
