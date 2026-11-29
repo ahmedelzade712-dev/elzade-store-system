@@ -1,0 +1,149 @@
+/** User-supplied Mayar main branch rate card, excluding Tripoli city.
+ * Private Tripoli follows app/orders/new/page.tsx, not the card.
+ * Call only after city and area have been matched to active ERP records.
+ * Strict normalized city match; unresolved names require review. No financial or carrier side effects.
+ */
+const rates={
+  "20": [
+    "الماية",
+    "الزاوية",
+    "المطرد",
+    "صرمان",
+    "صبراتة",
+    "القرة بوللي",
+    "قماطة",
+    "قصر خيار",
+    "الخمس",
+    "زليتن",
+    "مصراتة",
+    "مسلاتة",
+    "وادي ربيع",
+    "قصر بن غشير",
+    "السبيعة",
+    "سوق خميس مسيحل",
+    "سيدي السايح"
+  ],
+  "25": [
+    "بنغازي",
+    "اجدابيا",
+    "غريان",
+    "ترهونة",
+    "بني وليد"
+  ],
+  "30": [
+    "سرت",
+    "هراوة",
+    "بن جواد",
+    "النوفلية",
+    "رأس لانوف",
+    "البريقة",
+    "العقيلة",
+    "هون",
+    "سوكنة",
+    "ودان",
+    "الجفرة",
+    "سبها",
+    "مزدة",
+    "الشويرف",
+    "القريات",
+    "زوارة",
+    "العجيلات",
+    "الجميل",
+    "رقدالين",
+    "زلطن"
+  ],
+  "35": [
+    "توكرة",
+    "المرج",
+    "الابيار",
+    "البيضاء",
+    "قمينس",
+    "سلوق",
+    "شحات",
+    "سوسة",
+    "القبة",
+    "طبرق",
+    "براك الشاطئ",
+    "الأصابعة",
+    "الرابطة",
+    "القواليش",
+    "العوينية",
+    "القلعة - يفرن",
+    "الرياينة",
+    "الرجبان",
+    "الزنتان",
+    "الرحيبات",
+    "جادو",
+    "كاباو",
+    "الرقيعات",
+    "تيجي",
+    "بدر",
+    "الجوش"
+  ],
+  "40": [
+    "غدامس",
+    "سيناون",
+    "الشعواء",
+    "أوال",
+    "زلة",
+    "درنة",
+    "راس جدير"
+  ],
+  "45": [
+    "اوباري",
+    "ام الارانب",
+    "وادي عتبة",
+    "مرزق",
+    "تراغن",
+    "القطرون",
+    "جالو",
+    "أوجلة",
+    "الواحات",
+    "الكفرة"
+  ],
+  "50": [
+    "امساعد",
+    "غات"
+  ]
+};
+function norm(s){return typeof s==="string"?s.normalize("NFKC").trim().replace(/[أإآٱ]/g,"ا").replace(/[ىي]/g,"ي").replace(/ة/g,"ه").replace(/ـ|[\u064b-\u065f]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim():"";}
+export function shippingRate({city,area}={}){
+  const c=norm(city),a=norm(area);
+  if(!c||!a)return {kind:"review",reason:"DESTINATION_NOT_VALIDATED"};
+  if(c===norm("طرابلس (خاصة)")){
+    return {kind:"matched",channel:"private_tripoli",fee:["الخلة","خلة الفرجان","النجيلة"].map(norm).includes(a)?20:15,source:"erp_private_tripoli"};
+  }
+  if([norm("طرابلس"),norm("طرابلس صباحا")].includes(c))return {kind:"review",reason:"TRIPOLI_PRIVATE_REQUIRED"};
+  const matches=Object.entries(rates).flatMap(([fee,names])=>names.filter(n=>norm(n)===c).map(n=>({name:n,fee:Number(fee)})));
+  if(matches.length!==1)return {kind:"review",reason:"CITY_RATE_NOT_UNIQUE_OR_LISTED"};
+  return {kind:"matched",channel:"mayar",fee:matches[0].fee,source:"mayar_main_branch_card"};
+}
+function money(x){
+  if(typeof x!=="number"||!Number.isFinite(x)||x<0)return null;
+  const n=Math.round(x*1000);
+  return Number.isSafeInteger(n)&&Math.abs(x*1000-n)<0.000001?n:null;
+}
+export function planAmounts({total,shipping,items}={}){
+  if(!shipping||shipping.kind!=="matched"||!["mayar","private_tripoli"].includes(shipping.channel))return {kind:"review",reason:"SHIPPING_NOT_VALIDATED"};
+  const t=money(total),f=money(shipping.fee);
+  if(t===null||f===null||f===0||!Array.isArray(items)||!items.length)return {kind:"review",reason:"INVALID_AMOUNT_OR_ITEMS"};
+  const seen=new Set();let catalog=0,qty=0;
+  for(const i of items){
+    const p=money(i?.catalogUnitPrice),cost=money(i?.unitCost);
+    if(typeof i?.variantId!=="string"||!i.variantId||seen.has(i.variantId)||p===null||p<=0||cost===null||!Number.isSafeInteger(i.quantity)||i.quantity<=0)return {kind:"review",reason:"INVALID_CATALOG_ITEM"};
+    seen.add(i.variantId);catalog+=p*i.quantity;qty+=i.quantity;
+    if(!Number.isSafeInteger(catalog)||!Number.isSafeInteger(qty))return {kind:"review",reason:"INVALID_CATALOG_TOTAL"};
+  }
+  const prepaid=t===0,mayar=shipping.channel==="mayar";
+  if(prepaid&&!Number.isSafeInteger(catalog+f))return {kind:"review",reason:"INVALID_BANK_AMOUNT"};
+  const target=prepaid?0:t-f;
+  if(!prepaid&&target<=0)return {kind:"review",reason:"TOTAL_NOT_GREATER_THAN_SHIPPING"};
+  const samePrice=items.every(i=>money(i.catalogUnitPrice)===money(items[0].catalogUnitPrice));
+  let unitPrices;
+  if(prepaid)unitPrices=items.map(()=>0);
+  else if(target===catalog)unitPrices=items.map(i=>money(i.catalogUnitPrice));
+  else if(samePrice&&target%qty===0)unitPrices=items.map(()=>target/qty);
+  else return {kind:"review",reason:"UNIT_PRICE_ALLOCATION_NOT_CONFIRMED"};
+  if(prepaid&&!mayar)return {kind:"review",reason:"PRIVATE_PREPAID_DELIVERY_COLLECTION_NOT_CONFIRMED",bankTransferAmount:(catalog+f)/1000,deliveryRate:f/1000};
+  return {kind:"planned",channel:shipping.channel,deliveryRate:f/1000,productsTotal:target/1000,bankTransferAmount:prepaid?(catalog+f)/1000:0,bankAmountSource:prepaid?"catalog_plus_shipping_user_rule":null,shippingFee:mayar?0:f/1000,mayarShippingIncluded:mayar&&prepaid,mayarShippingAmount:mayar&&prepaid?f/1000:0,mayarSentPiecesCount:mayar?qty:1,cart:items.map((i,k)=>({variant_id:i.variantId,quantity:i.quantity,sale_price:unitPrices[k]/1000,cost_price:i.unitCost}))};
+}
