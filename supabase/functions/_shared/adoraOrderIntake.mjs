@@ -1,29 +1,37 @@
-/** Adora order intake: pure classification, no DB writes or Meta calls.
- * Provisional strict #CODE/size footer; bare codes and repeated items require review.
- * Catalog validity, HMAC verification, durable acceptance, and order creation are separate gates.
+/** Adora order intake — code/size/quantity footer, one explicit order total.
+ * Pure classification only. No database, carrier, or financial writes.
+ * A zero total requires confirmed bank-transfer information at a separate gate.
  */
 export function classifySaleText(text) {
-  if (typeof text !== "string" || !text.trim()) return {kind:"ignore"};
-  const value=text.trim();
-  const looksLikeCode=/(?:^|[\s#])[A-Za-z][0-9]{2,}\s*\/\s*[A-Za-z0-9]+/u;
-  const markedCode=/#\s*[A-Za-z][0-9]{2,}\b/u;
-  if (!looksLikeCode.test(value) && !markedCode.test(value)) return {kind:"ignore"};
-  if (value.length>4096) return {kind:"review",reason:"SALE_TEXT_TOO_LONG"};
-  // Strict provisional contract: all items belong to one explicit #CODE/size footer.
-  const tokens=[];
+  if(typeof text!=="string"||!text.trim())return {kind:"ignore"};
+  const value=text.trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0));
+  const codeLike=/(?:^|[\s#])[A-Za-z][0-9]{2,}\s*\/\s*[A-Za-z0-9]+/u;
+  if(!codeLike.test(value))return {kind:"ignore"};
+  if(value.length>4096)return {kind:"review",reason:"SALE_TEXT_TOO_LONG"};
+  const items=[];
   let prefix=value;
-  const last=/(?:^|\s)#([A-Za-z][0-9]{2,})\/([A-Za-z0-9]+)$/u;
+  const last=/(?:^|\s)([A-Za-z][0-9]{2,})\s*\/\s*([A-Za-z0-9]+)\s*\/\s*([0-9]+)$/u;
   while(true){
     const m=last.exec(prefix);
     if(!m)break;
-    tokens.unshift({code:m[1].toUpperCase(),size:m[2].toUpperCase()});
+    const quantity=Number(m[3]);
+    if(!Number.isSafeInteger(quantity)||quantity<1||quantity>2147483647)return {kind:"review",reason:"INVALID_QUANTITY"};
+    items.unshift({code:m[1].toUpperCase(),size:m[2].toUpperCase(),quantity});
     prefix=prefix.slice(0,m.index).trimEnd();
   }
-  if(!tokens.length || looksLikeCode.test(prefix) || markedCode.test(prefix)) return {kind:"review",reason:"AMBIGUOUS_SALE_FORMAT"};
-  if(tokens.length>50) return {kind:"review",reason:"TOO_MANY_ITEMS"};
-  const keys=tokens.map(i=>i.code+"/"+i.size);
-  if(new Set(keys).size!==keys.length) return {kind:"review",reason:"DUPLICATE_ITEM_QUANTITY_UNCONFIRMED"};
-  return {kind:"candidate",items:tokens};
+  if(!items.length||codeLike.test(prefix))return {kind:"review",reason:"AMBIGUOUS_SALE_FORMAT"};
+  if(items.length>50)return {kind:"review",reason:"TOO_MANY_ITEMS"};
+  if(new Set(items.map(i=>i.code+"/"+i.size)).size!==items.length)return {kind:"review",reason:"DUPLICATE_ITEM_USE_QUANTITY"};
+  if(!Number.isSafeInteger(items.reduce((s,i)=>s+i.quantity,0))||items.reduce((s,i)=>s+i.quantity,0)>2147483647)return {kind:"review",reason:"INVALID_TOTAL_QUANTITY"};
+  // Require one explicit total; never infer a bank credit or a discounted unit price.
+  const totalLine=/^(?:الإجمالي|الاجمالي|الإجمالى|الاجمالى)\s*[:：]?\s*([0-9]+(?:[.٫][0-9]{1,3})?)\s*(?:د\.?\s*ل\.?|د|دينار(?:\s+ليبي)?)(?:\s+بالتوصيل)?\s*$/u;
+  const lines=prefix.split(/\r?\n/u).map(s=>s.trim()).filter(Boolean);
+  const totalLines=lines.filter(l=>/^(?:الإجمالي|الاجمالي|الإجمالى|الاجمالى)/u.test(l));
+  const match=totalLines.length===1?totalLine.exec(totalLines[0]):null;
+  if(!match)return {kind:"review",reason:"MISSING_OR_AMBIGUOUS_TOTAL",items};
+  const total=Number(match[1].replace("٫","."));
+  if(!Number.isFinite(total)||total>Number.MAX_SAFE_INTEGER/1000)return {kind:"review",reason:"INVALID_TOTAL",items};
+  return {kind:"candidate",items,total,paymentReviewRequired:total===0};
 }
 
 export function collectOrderEchoes(payload,pageId) {
