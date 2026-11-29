@@ -1,0 +1,62 @@
+/** Read-only pilot. Only writes diagnostic state to the dedicated intake table via its caller. Never creates orders, shipments, or labels. */
+import { classifySaleText } from "./adoraOrderIntake.mjs";
+import { currentSaleMessages, extractContact } from "./adoraOrderContact.mjs";
+import { shippingRate, planAmounts } from "./adoraOrderPricing.mjs";
+function review(reason){return {state:"review",reason,result:null};}
+export async function prepareSalePreview({db,graph,event}){
+ if(event.classification?.kind!=="candidate")return review(event.classification?.reason||"NOT_SALE_CANDIDATE");
+ if(!event.mid||!event.psid||!event.page_id)return review("INVALID_EVENT_IDENTITY");
+ const me=await graph.request("me",{fields:"id"});
+ if(me.id!==event.page_id)return review("META_TOKEN_PAGE_MISMATCH");
+ const history=await graph.readConversation({pageId:event.page_id,psid:event.psid,mid:event.mid});
+ const anchor=history.messages.find(m=>m.id===event.mid&&m.from?.id===event.page_id);
+ const classification=classifySaleText(anchor?.message);
+ if(classification.kind!=="candidate"||JSON.stringify(classification.items.map(i=>[i.code,i.size,i.quantity]))!==JSON.stringify(event.classification.items.map(i=>[i.code,i.size,i.quantity]))||classification.total!==event.classification.total)return review("SALE_TEXT_NOT_VERIFIED");
+ // A prior outgoing sale marker limits the preview to the next sale. No historical codes enter the cart.
+ const earlier=history.messages.filter(m=>m.from?.id===event.page_id&&Date.parse(m.created_time)<Date.parse(anchor.created_time)&&classifySaleText(m.message).kind==="candidate");
+ const previousSaleAt=earlier.sort((a,b)=>Date.parse(b.created_time)-Date.parse(a.created_time))[0]?.created_time||null;
+ const window=currentSaleMessages({messages:history.messages,mid:event.mid,psid:event.psid,pageId:event.page_id,sentAt:event.sent_at,previousSaleAt,historyComplete:history.historyComplete});
+ if(window.kind!=="matched")return review(window.reason);
+ async function data(query){const r=await query;if(r.error)throw Error("ERP_READ_FAILED");return r.data;}
+ const [cities,areas]=await Promise.all([data(db.from("cities").select("id,name,is_active,mayar_zone_id").eq("is_active",true).limit(1000)),data(db.from("areas").select("id,city_id,name,is_active,mayar_subzone_id").eq("is_active",true).limit(1000))]);
+ if(!Array.isArray(cities)||!Array.isArray(areas)||cities.length>=1000||areas.length>=1000)return review("DESTINATION_CATALOG_INCOMPLETE");
+ const contact=extractContact({messages:window.messages,psid:event.psid,cities,areas});
+ if(contact.kind!=="matched")return review(contact.reason);
+ const shipping=shippingRate(contact);
+ if(shipping.kind!=="matched")return review(shipping.reason);
+ const phones=[contact.phone,contact.phone2].filter(Boolean);
+ // Query exact phone values and check the existing ERP new-order guard, including secondary phone.
+ const customers=await data(db.from("customers").select("id").or("phone.in.("+phones.join(",")+"),phone2.in.("+phones.join(",")+")").limit(1000));
+ if(!Array.isArray(customers)||customers.length>=1000)return review("PHONE_LOOKUP_INCOMPLETE");
+ if(customers.length){
+  const pending=await data(db.from("orders").select("id").eq("status","new").in("customer_id",customers.map(c=>c.id)).limit(1));
+  if(pending.length)return review("EXISTING_NEW_ORDER");
+ }
+ const items=[];
+ let storeId=null;
+ for(const i of event.classification.items){
+  const codes=await data(db.from("agent_product_codes").select("code,product_id,color_name").eq("code",i.code).eq("is_active",true).limit(2));
+  if(codes.length!==1)return review("PRODUCT_CODE_NOT_UNIQUE_OR_FOUND");
+  const code=codes[0];
+  const products=await data(db.from("products").select("id,store_id,is_active").eq("id",code.product_id).eq("is_active",true).limit(2));
+  if(products.length!==1)return review("PRODUCT_NOT_ACTIVE");
+  const prod=products[0];
+  const vars=await data(db.from("product_variants").select("id,store_id,stock_quantity,sale_price,cost_price").eq("product_id",prod.id).eq("store_id",prod.store_id).eq("color",code.color_name).eq("size",i.size).eq("is_active",true).limit(2));
+  if(vars.length!==1)return review("VARIANT_NOT_UNIQUE_OR_FOUND");
+  const v=vars[0];
+  if(v.stock_quantity<i.quantity)return review("INSUFFICIENT_STOCK");
+  if(storeId!==null&&storeId!==v.store_id)return review("MIXED_STORES");
+  storeId=v.store_id;
+  if(v.sale_price==null||v.cost_price==null)return review("MISSING_CATALOG_PRICE");
+  items.push({variantId:v.id,quantity:i.quantity,catalogUnitPrice:Number(v.sale_price),unitCost:Number(v.cost_price)});
+ }
+ const stores=await data(db.from("stores").select("id,name").eq("id",storeId).eq("is_active",true).limit(2));
+ if(stores.length!==1||stores[0].name!=="Adora")return review("STORE_NOT_ADORA");
+ const plan=planAmounts({total:event.classification.total,shipping,items});
+ if(plan.kind!=="planned")return review(plan.reason);
+ if(plan.cart.some(i=>Math.abs(i.sale_price*100-Math.round(i.sale_price*100))>0.000001||Math.abs(i.cost_price*100-Math.round(i.cost_price*100))>0.000001))return review("ERP_TWO_DECIMAL_PRECISION");
+ const labelRows=await graph.readLabels(event.psid);
+ // Store only a compact preview, not the conversation or full phone numbers.
+ const result={previewOnly:true,conversationId:history.conversationId,customerNameAvailable:Boolean(history.customerName),phoneCount:phones.length,phoneSuffixes:phones.map(n=>n.slice(-4)),city:contact.city,area:contact.area,store:stores[0].name,items:event.classification.items,plan,makeOrderPresent:labelRows.some(l=>l.page_label_name==="make order")};
+ return {state:"dry_run_ready",reason:null,result};
+}
