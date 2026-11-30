@@ -41,7 +41,8 @@ export function extractContact({messages,psid,cities,areas}){
   if(has("طرابلس")&&privateAreas.some(a=>normalizeArabic(a.name)===n))return false;
   return c.mayar_zone_id!=null&&has(n);
  });
- if(candidates.length!==1)return {kind:"review",reason:candidates.length?"AMBIGUOUS_CITY":"MISSING_CITY"};
+ if(candidates.length!==1)return {kind:"review",reason:candidates.length?"AMBIGUOUS_CITY":"MISSING_CITY",
+  candidateCities:candidates.slice(0,10).map(city=>city.name)};
  const city=candidates[0],privateTripoli=normalizeArabic(city.name)===privateName;
  const active=areas.filter(a=>a.city_id===city.id&&a.is_active===true&&(privateTripoli||a.mayar_subzone_id!=null));
  const matched=active.filter(a=>has(normalizeArabic(a.name)));

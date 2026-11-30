@@ -80,6 +80,29 @@ test("failed durable write returns 503 and schedules no work", async () => {
   assert.equal((await webhook(signed([echo("retry")]))).status, 503);
 });
 
+test("Graph rejects malformed authorization header values before issuing a request", async () => {
+  const fetchImpl = () => assert.fail("no network request should be issued");
+  for (const [token, reason] of [
+    ["fixture\ninvalid value", "GRAPH_AUTH_TOKEN_CONTAINS_LINE_BREAK"],
+    ["fixture\u200bvalue", "GRAPH_AUTH_TOKEN_CONTAINS_NON_LATIN1"],
+  ]) {
+    const graph = createGraphClient({ token, fetchImpl });
+    await assert.rejects(graph.request("me", { fields: "id" }), { message: reason });
+  }
+});
+
+test("Graph unwraps a bearer value pasted across lines before verifying the page", async () => {
+  const graph = createGraphClient({
+    token: "fixture-\r\nvalue",
+    async fetchImpl(url, { headers }) {
+      assert.equal(new URL(url).pathname.split("/").at(-1), "me");
+      assert.equal(headers.get("Authorization"), "Bearer fixture-value");
+      return Response.json({ id: pageId });
+    },
+  });
+  assert.deepEqual(await graph.request("me", { fields: "id" }), { id: pageId });
+});
+
 function fakeDb(tables, rpc) {
   return {
     rpc,
@@ -120,7 +143,7 @@ function fakeDb(tables, rpc) {
   };
 }
 
-function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [] } = {}) {
+function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [], conflictingCity = false } = {}) {
   const calls = [];
   const labels = [{ id: "12", page_label_name: "make order" }, ...attached];
   const pageLabels = [{ id: "14", page_label_name: "A1013" }, { id: "15", page_label_name: "765432" }];
@@ -139,6 +162,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
         return Response.json({ data: [
           { id: "sale", created_time: sent, from: { id: pageId }, message: text },
           { id: "current", created_time: "2026-11-29T10:12:00Z", from: { id: psid }, message: "0912345678 " + address },
+          ...(conflictingCity ? [{ id: "earlier-address", created_time: "2026-11-29T10:11:00Z", from: { id: psid }, message: "مصراتة" }] : []),
           { id: "previous-sale", created_time: "2026-11-20T10:15:00Z", from: { id: pageId }, message: candidateText },
           { id: "old", created_time: "2026-11-20T10:12:00Z", from: { id: psid }, message: "0944444444 مصراتة" },
         ] });
@@ -163,7 +187,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
   return { graph, labels, calls };
 }
 
-function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup = () => true } = {}) {
+function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup = () => true, conflictingCity = false } = {}) {
   const event = {
     page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
     classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
@@ -182,6 +206,7 @@ function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup 
     product_variants: [{ id: "variant", store_id: "store", product_id: "product", color: "black", size: "XL", is_active: true, stock_quantity: 8, sale_price: 100, cost_price: 50 }],
     stores: [{ id: "store", name: "Adora", is_active: true }],
   };
+  if (conflictingCity) tables.cities.push({ id: "misrata", name: "مصراتة", is_active: true, mayar_zone_id: 7 });
   let orderCalls = 0;
   const db = fakeDb(tables, async (method, args) => {
     if (method === "adora_make_order_cleanup_allowed") return { data: allowMakeCleanup() };
@@ -204,6 +229,7 @@ function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup 
   });
 
   const graph = graphFixture({
+    conflictingCity,
     text: mayar ? "الإجمالي 25 دينار\nD01/xl/2" : candidateText,
     address: mayar ? "بنغازي الليثي" : "طرابلس الفرناج",
     attached: [{ id: "11", page_label_name: "A1012" }, { id: "19", page_label_name: "A9000" }],
@@ -299,6 +325,44 @@ test("preview mode reads the targeted conversation without orders, shipments, or
   assert.equal(fixture.event.result.previewOnly, true);
   assert.equal(fixture.orderCalls(), 0);
   assert.ok(fixture.calls.every(([method]) => method === "GET"));
+});
+
+test("a complete latest address resolves preview only while order creation still blocks conflicting cities", async () => {
+  const dryRun = workerFixture({ conflictingCity: true });
+  await processNextEcho({ ...dryRun, pageId, psid });
+  assert.equal(dryRun.event.state, "dry_run_ready");
+  assert.equal(dryRun.event.result.city, "طرابلس (خاصة)");
+  assert.deepEqual(dryRun.event.result.contactSource.candidateCities, ["طرابلس (خاصة)", "مصراتة"]);
+  assert.equal(dryRun.orderCalls(), 0);
+
+  const live = workerFixture({ conflictingCity: true });
+  await processNextEcho({ ...live, pageId, psid, createOrders: true });
+  assert.equal(live.event.state, "review");
+  assert.equal(live.event.reason, "AMBIGUOUS_CITY");
+  assert.equal(live.orderCalls(), 0);
+});
+
+test("a confirmed private Tripoli address authorizes only its exact MID and only matching contact", async () => {
+  const approvedContact = { mid: "sale", city: "طرابلس (خاصة)", area: "الفرناج", phone: "0912345678" };
+  const sendMayar = () => assert.fail("the pilot must not ship");
+  const approved = workerFixture({ conflictingCity: true });
+  await processNextEcho({ ...approved, pageId, psid, createOrders: true, approvedContact, sendMayar });
+  assert.equal(approved.event.state, "completed");
+  assert.equal(approved.orderCalls(), 1);
+
+  const unrelated = workerFixture({ conflictingCity: true });
+  await processNextEcho({
+    ...unrelated, pageId, psid, createOrders: true, approvedContact: { ...approvedContact, mid: "another-mid" }, sendMayar,
+  });
+  assert.equal(unrelated.event.state, "dry_run_ready");
+  assert.equal(unrelated.orderCalls(), 0);
+
+  const mismatch = workerFixture({ conflictingCity: true });
+  await processNextEcho({
+    ...mismatch, pageId, psid, createOrders: true, approvedContact: { ...approvedContact, phone: "0912345670" }, sendMayar,
+  });
+  assert.equal(mismatch.event.reason, "PILOT_APPROVED_CONTACT_MISMATCH");
+  assert.equal(mismatch.orderCalls(), 0);
 });
 
 test("a failed old-label removal resumes without creating the order or sending the shipment again", async () => {

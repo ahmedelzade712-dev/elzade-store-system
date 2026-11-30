@@ -9,7 +9,13 @@ async function read(query, failure) {
 }
 
 function failureReason(error) {
-  return /^[A-Z][A-Z0-9_]{0,199}$/.test(error?.message ?? "") ? error.message : "UNEXPECTED_FAILURE";
+  if (/^[A-Z][A-Z0-9_]{0,199}$/.test(error?.message ?? "")) return error.message;
+  const type = { TypeError: "TYPE", ReferenceError: "REFERENCE", RangeError: "RANGE",
+    TimeoutError: "TIMEOUT", AbortError: "ABORT", SyntaxError: "SYNTAX" }[error?.name] ?? "OTHER";
+  const point = typeof error?.stack === "string"
+    ? error.stack.split("\n").slice(1).join("\n").match(/adoraOrder(Graph|Preview|Worker|Contact|Pricing)\.mjs:(\d+):\d+/)
+    : null;
+  return point ? `UNEXPECTED_${type}_${point[1].toUpperCase()}_${point[2]}` : `UNEXPECTED_${type}`;
 }
 
 function pilotRows(query, event) {
@@ -20,9 +26,10 @@ function currentEvent(query, event) {
   return pilotRows(query, event).eq("mid", event.mid).eq("claim_token", event.claim_token);
 }
 
-export async function processNextEcho({ db, graph = null, graphFactory = null, pageId, psid, createOrders = false, actor, sendMayar }) {
+export async function processNextEcho({ db, graph = null, graphFactory = null, pageId, psid, createOrders = false, actor, sendMayar, approvedContact = null }) {
   const [event] = await read(db.rpc("adora_claim_echo", { p_page: pageId, p_psid: psid }), "CLAIM_FAILED");
   if (!event) return false;
+  const canCreateOrder = createOrders && (!approvedContact || event.mid === approvedContact.mid);
 
   async function save(values) {
     await read(currentEvent(db.from(INBOX).update(values), event).select("mid").single(), "EVENT_UPDATE_FAILED");
@@ -47,8 +54,12 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
         await finish("review", "NEWER_SALE_ALREADY_ORDERED", stage);
         return true;
       }
-      const preview = await prepareSalePreview({ db, graph: graphClient, event, includeOrder: createOrders });
-      if (preview.state !== "dry_run_ready" || !createOrders) {
+      const preview = await prepareSalePreview({
+        db, graph: graphClient, event, includeOrder: canCreateOrder,
+        approvedContact: canCreateOrder ? approvedContact : null,
+        onStep: (step) => { stage = step; },
+      });
+      if (preview.state !== "dry_run_ready" || !canCreateOrder) {
         await finish(preview.state, preview.reason, preview.reason ? stage : null, preview.result);
         return true;
       }
@@ -68,7 +79,7 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
     // Recheck the page before any external mutation, including on resumed jobs.
     stage = "page_identity";
     if ((await graphClient.request("me", { fields: "id" })).id !== event.page_id) throw Error("META_TOKEN_PAGE_MISMATCH");
-    if (!createOrders) {
+    if (!canCreateOrder) {
       await finish("retry", "LIVE_PROCESSING_DISABLED", stage);
       return true;
     }
@@ -79,6 +90,7 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
       .eq("id", orderId).single(), "ORDER_READ_FAILED");
 
     let labelCode = order.order_code;
+    if (approvedContact && !order.courier_id) throw Error("PILOT_PRIVATE_TRIPOLI_REQUIRED");
     if (!order.courier_id && !event.shipment_confirmed_at) {
       stage = "shipment";
       // ERP owns the single-dispatch gate and retries its own idempotent shipping expense.

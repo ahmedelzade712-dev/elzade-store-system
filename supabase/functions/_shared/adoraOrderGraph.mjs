@@ -5,11 +5,39 @@ const orderCodePattern = /^[A-Za-z]?\d+$/;
 
 export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
  if(typeof token!=="string"||!token.trim()||!/^v\d+\.\d+$/.test(version))throw Error("GRAPH_CONFIGURATION_MISSING");
+ const trimmedToken=token.trim();
+ const unwrappedToken=trimmedToken.replace(/[\r\n]/g,"");
+ // Dashboard pastes can contain hard line wraps inside an otherwise valid bearer value.
+ const bearer=/^[A-Za-z0-9._~+/-]+=*$/.test(unwrappedToken)?unwrappedToken:trimmedToken;
  async function request(path,params={},method="GET"){
   if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path))throw Error("GRAPH_PATH_INVALID");
   const query=Object.entries(params).filter(([,v])=>v!=null).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(String(v))).join("&");
   const url="https://graph.facebook.com/"+version+"/"+path+((method!=="POST"&&query)?"?"+query:"");
-  const res=await fetchImpl(url,{method,headers:{Authorization:"Bearer "+token,...(method==="POST"?{"Content-Type":"application/x-www-form-urlencoded"}:{})},...(method==="POST"?{body:query}:{}),...(typeof AbortSignal!=="undefined"?{signal:AbortSignal.timeout(12000)}:{})});
+  let headers;
+  try{
+   headers=new Headers({Authorization:"Bearer "+bearer,...(method==="POST"?{"Content-Type":"application/x-www-form-urlencoded"}:{})});
+  }catch(error){
+   if(typeof Headers!=="function")throw Error("GRAPH_HEADERS_RUNTIME_UNAVAILABLE");
+   if(/[\r\n]/.test(token))throw Error("GRAPH_AUTH_TOKEN_CONTAINS_LINE_BREAK");
+   if(/[^\x00-\xFF]/u.test(token))throw Error("GRAPH_AUTH_TOKEN_CONTAINS_NON_LATIN1");
+   if(/[\x00-\x1f\x7f]/.test(token))throw Error("GRAPH_AUTH_TOKEN_CONTAINS_CONTROL_CHARACTER");
+   throw Error(error instanceof TypeError?"GRAPH_AUTH_HEADER_TYPE_ERROR":"GRAPH_AUTH_HEADER_INVALID");
+  }
+  let signal;
+  try{signal=AbortSignal.timeout(12000);}catch{throw Error("GRAPH_TIMEOUT_SIGNAL_UNAVAILABLE");}
+  let res;
+  try{
+   res=await fetchImpl(url,{method,headers,...(method==="POST"?{body:query}:{}),signal});
+  }catch(error){
+   const detail=typeof error?.message==="string"?error.message:"";
+   if(/illegal invocation|invalid receiver/i.test(detail))throw Error("GRAPH_FETCH_INVALID_RECEIVER");
+   if(/certificate|\btls\b|\bssl\b/i.test(detail))throw Error("GRAPH_FETCH_TLS");
+   if(/dns|name resolution|failed to lookup|name or service not known/i.test(detail))throw Error("GRAPH_FETCH_DNS");
+   if(/connection refused|connection reset|connect error|client error \(Connect\)/i.test(detail))throw Error("GRAPH_FETCH_CONNECTION");
+   if(error?.name==="TimeoutError"||error?.name==="AbortError"||/timed out/i.test(detail))throw Error("GRAPH_FETCH_TIMEOUT");
+   if(/invalid (?:header|url)|header.*invalid/i.test(detail))throw Error("GRAPH_FETCH_INVALID_REQUEST");
+   throw Error(error instanceof TypeError?"GRAPH_FETCH_TYPE_ERROR":"GRAPH_FETCH_FAILED");
+  }
   let j;try{j=await res.json();}catch{throw Error("GRAPH_INVALID_RESPONSE");}
   if(!res.ok||j?.error)throw Error("GRAPH_ERROR_"+res.status+"_"+(Number.isInteger(j?.error?.code)?j.error.code:"UNKNOWN"));
   return j;
@@ -27,8 +55,9 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   }
   return {data:out,complete:false};
  }
- async function readConversation({pageId,psid,mid,previousSaleAt=null}){
+ async function readConversation({pageId,psid,mid,previousSaleAt=null,onStep=()=>{}}){
   if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||pageId===psid||!mid)throw Error("INVALID_CONVERSATION_REQUEST");
+  onStep("preview_meta_conversations_lookup");
   const r=await readPages(pageId+"/conversations",{platform:"messenger",user_id:psid,fields:"id,participants",limit:25},{maxPages:3});
   if(!r.complete)throw Error("CONVERSATION_LOOKUP_INCOMPLETE");
   const matches=r.data.filter(x=>Array.isArray(x?.participants?.data)&&x.participants.data.some(p=>p.id===psid)&&x.participants.data.some(p=>p.id===pageId));
@@ -37,6 +66,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(typeof person?.name!=="string"||!person.name.trim())throw Error("CUSTOMER_NAME_MISSING");
   const boundary=previousSaleAt?Date.parse(previousSaleAt):null;
   if(boundary!==null&&!Number.isFinite(boundary))throw Error("INVALID_SALE_BOUNDARY");
+  onStep("preview_meta_messages");
   const messages=await readPages(thread.id+"/messages",{fields:"id,from,message,created_time",limit:100},{maxPages:10,stop:(rows)=>{
    const ts=rows.map(x=>Date.parse(x.created_time));
    if(ts.some(x=>!Number.isFinite(x))||ts.some((x,i)=>i>0&&x>ts[i-1]))throw Error("MESSAGE_ORDER_NOT_VERIFIED");
