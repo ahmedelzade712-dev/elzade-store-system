@@ -1,0 +1,3005 @@
+{
+  "version": "reviewed-2-article-variants",
+  "source": "Supabase ERP active areas, exact names extracted in current conversation",
+  "status": "PRIOR_USER_REVIEWED_ARTICLE_VARIANTS_PENDING_VALIDATION",
+  "city_aliases": {
+    "طرابلس (خاصة)": [
+      "طرابلس",
+      "طرابلس خاصة",
+      "طرابلس (خاصة)"
+    ],
+    "مصراتة .": [
+      "مصراتة",
+      "مصراته"
+    ],
+    "بنغازي .": [
+      "بنغازي",
+      "بنغازى"
+    ]
+  },
+  "resolution": "Resolve exact (city_erp,area_erp) to active city_id and area_id at import. Reject zero or multiple matches. Explicit city contradictions and ambiguous keys must be reviewed; never guess. Match complete phrases, longest first for overlapping names; do not interpret city names inside matched street names as independent city mentions. User-reviewed aliases may be activated only after ERP ID and collision validation; do not activate unapproved additions. Compare aliases against all active ERP destinations before enabling city inference. Article-less variants are explicit aliases, not a global deletion of the article in arbitrary text. Newly added variants require destination collision and address-context validation before activation; generic words must not be treated as locations in ordinary conversation. Preserve existing review flags and handle ambiguity without guessing.",
+  "areas": [
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "11يوليو",
+      "proposed_aliases": [
+        "11يوليو",
+        "11 يوليو",
+        "احداش يوليو",
+        "11 يونيو",
+        "11يونيو",
+        "احداش يونيو"
+      ],
+      "normalized_keys": [
+        "11 يوليو",
+        "11 يونيو",
+        "11يوليو",
+        "11يونيو",
+        "احداش يوليو",
+        "احداش يونيو"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "أبو سليم",
+      "proposed_aliases": [
+        "أبو سليم",
+        "ابوسليم",
+        "ابو سليم",
+        "بوسليم",
+        "بو سليم"
+      ],
+      "normalized_keys": [
+        "ابو سليم",
+        "ابوسليم",
+        "بو سليم",
+        "بوسليم"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "اربعة شوارع الكهرباء",
+      "proposed_aliases": [
+        "اربعة شوارع الكهرباء",
+        "أربعة شوارع الكهرباء",
+        "4 شوارع الكهرباء"
+      ],
+      "normalized_keys": [
+        "4 شوارع الكهرباء",
+        "اربعه شوارع الكهرباء"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "اسبيعة",
+      "proposed_aliases": [
+        "اسبيعة",
+        "اسبيعه",
+        "سبيعة",
+        "السبيعة"
+      ],
+      "normalized_keys": [
+        "اسبيعه",
+        "السبيعه",
+        "سبيعه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "البدري",
+      "proposed_aliases": [
+        "البدري",
+        "بدري"
+      ],
+      "normalized_keys": [
+        "البدري",
+        "بدري"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "بدري"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "البعيش",
+      "proposed_aliases": [
+        "البعيش",
+        "بعيش"
+      ],
+      "normalized_keys": [
+        "البعيش",
+        "بعيش"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "البيفي",
+      "proposed_aliases": [
+        "البيفي",
+        "بيفي"
+      ],
+      "normalized_keys": [
+        "البيفي",
+        "بيفي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "التويتة",
+      "proposed_aliases": [
+        "التويتة",
+        "التويته",
+        "تويتة"
+      ],
+      "normalized_keys": [
+        "التويته",
+        "تويته"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الجرابة",
+      "proposed_aliases": [
+        "الجرابة",
+        "الجرابه",
+        "جرابة"
+      ],
+      "normalized_keys": [
+        "الجرابه",
+        "جرابه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الحي الاسلامي",
+      "proposed_aliases": [
+        "الحي الاسلامي",
+        "حي الاسلامي"
+      ],
+      "normalized_keys": [
+        "الحي الاسلامي",
+        "حي الاسلامي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "حي الاسلامي"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الحي الصناعي",
+      "proposed_aliases": [
+        "الحي الصناعي",
+        "حي الصناعي"
+      ],
+      "normalized_keys": [
+        "الحي الصناعي",
+        "حي الصناعي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "حي الصناعي"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الخلاطات",
+      "proposed_aliases": [
+        "الخلاطات",
+        "خلاطات"
+      ],
+      "normalized_keys": [
+        "الخلاطات",
+        "خلاطات"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "خلاطات"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الخله",
+      "proposed_aliases": [
+        "الخله",
+        "الخلة",
+        "خلة",
+        "خله"
+      ],
+      "normalized_keys": [
+        "الخله",
+        "خله"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "خله"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الدريبي",
+      "proposed_aliases": [
+        "الدريبي",
+        "دريبي"
+      ],
+      "normalized_keys": [
+        "الدريبي",
+        "دريبي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "دريبي"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الدعوة الاسلامية",
+      "proposed_aliases": [
+        "الدعوة الاسلامية",
+        "دعوة الاسلامية"
+      ],
+      "normalized_keys": [
+        "الدعوه الاسلاميه",
+        "دعوه الاسلاميه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "دعوة الاسلامية"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الرياضية",
+      "proposed_aliases": [
+        "الرياضية",
+        "رياضية"
+      ],
+      "normalized_keys": [
+        "الرياضيه",
+        "رياضيه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "رياضية"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الزطارنة",
+      "proposed_aliases": [
+        "الزطارنة",
+        "الزطارنه",
+        "زطارنة"
+      ],
+      "normalized_keys": [
+        "الزطارنه",
+        "زطارنه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الساعدية",
+      "proposed_aliases": [
+        "الساعدية",
+        "الساعديه",
+        "ساعدية"
+      ],
+      "normalized_keys": [
+        "الساعديه",
+        "ساعديه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "السايح",
+      "proposed_aliases": [
+        "السايح",
+        "السائح",
+        "سايح"
+      ],
+      "normalized_keys": [
+        "السائح",
+        "السايح",
+        "سايح"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "السبعة",
+      "proposed_aliases": [
+        "السبعة",
+        "السبعه",
+        "سبعة"
+      ],
+      "normalized_keys": [
+        "السبعه",
+        "سبعه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "السدرة",
+      "proposed_aliases": [
+        "السدرة",
+        "السدره",
+        "سدرة"
+      ],
+      "normalized_keys": [
+        "السدره",
+        "سدره"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "السراج",
+      "proposed_aliases": [
+        "السراج",
+        "سراج"
+      ],
+      "normalized_keys": [
+        "السراج",
+        "سراج"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "السواني",
+      "proposed_aliases": [
+        "السواني",
+        "سواني"
+      ],
+      "normalized_keys": [
+        "السواني",
+        "سواني"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الشارع الغربي",
+      "proposed_aliases": [
+        "الشارع الغربي",
+        "شارع الغربي"
+      ],
+      "normalized_keys": [
+        "الشارع الغربي",
+        "شارع الغربي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "شارع الغربي"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الظهرة",
+      "proposed_aliases": [
+        "الظهرة",
+        "الظهره",
+        "ظهرة"
+      ],
+      "normalized_keys": [
+        "الظهره",
+        "ظهره"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "العزيزية",
+      "proposed_aliases": [
+        "العزيزية",
+        "العزيزيه",
+        "عزيزية"
+      ],
+      "normalized_keys": [
+        "العزيزيه",
+        "عزيزيه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الفرناج",
+      "proposed_aliases": [
+        "الفرناج",
+        "فرناج"
+      ],
+      "normalized_keys": [
+        "الفرناج",
+        "فرناج"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الفلاح",
+      "proposed_aliases": [
+        "الفلاح",
+        "فلاح"
+      ],
+      "normalized_keys": [
+        "الفلاح",
+        "فلاح"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الكريمية",
+      "proposed_aliases": [
+        "الكريمية",
+        "الكريميه",
+        "كريمية"
+      ],
+      "normalized_keys": [
+        "الكريميه",
+        "كريميه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "المدينة القديمة",
+      "proposed_aliases": [
+        "المدينة القديمة",
+        "مدينة القديمة"
+      ],
+      "normalized_keys": [
+        "المدينه القديمه",
+        "مدينه القديمه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "مدينة القديمة"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "المنصورة",
+      "proposed_aliases": [
+        "المنصورة",
+        "منصورة"
+      ],
+      "normalized_keys": [
+        "المنصوره",
+        "منصوره"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "منصورة"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "النجيلة",
+      "proposed_aliases": [
+        "النجيلة",
+        "النجيله",
+        "نجيلة"
+      ],
+      "normalized_keys": [
+        "النجيله",
+        "نجيله"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "النشيع",
+      "proposed_aliases": [
+        "النشيع",
+        "نشيع"
+      ],
+      "normalized_keys": [
+        "النشيع",
+        "نشيع"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "نشيع"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "النوفليين",
+      "proposed_aliases": [
+        "النوفليين",
+        "نوفليين"
+      ],
+      "normalized_keys": [
+        "النوفليين",
+        "نوفليين"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الهاني",
+      "proposed_aliases": [
+        "الهاني",
+        "هاني"
+      ],
+      "normalized_keys": [
+        "الهاني",
+        "هاني"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "هاني"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الهضبة",
+      "proposed_aliases": [
+        "الهضبة",
+        "الهضبه",
+        "هضبة"
+      ],
+      "normalized_keys": [
+        "الهضبه",
+        "هضبه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "الهضبة الشرقية",
+      "proposed_aliases": [
+        "الهضبة الشرقية",
+        "الهضبه الشرقيه",
+        "هضبة شرقية",
+        "هضبة الشرقية"
+      ],
+      "normalized_keys": [
+        "الهضبه الشرقيه",
+        "هضبه الشرقيه",
+        "هضبه شرقيه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "هضبة الشرقية"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "بئر العالم",
+      "proposed_aliases": [
+        "بئر العالم",
+        "بير العالم"
+      ],
+      "normalized_keys": [
+        "بئر العالم",
+        "بير العالم"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "بئرالاسطي ميلاد",
+      "proposed_aliases": [
+        "بئرالاسطي ميلاد",
+        "بئر الاسطى ميلاد",
+        "بير الاسطى ميلاد",
+        "بئر الأسطى ميلاد"
+      ],
+      "normalized_keys": [
+        "بئر الاسطي ميلاد",
+        "بئرالاسطي ميلاد",
+        "بير الاسطي ميلاد"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "باب بن غشير",
+      "proposed_aliases": [
+        "باب بن غشير",
+        "باب بنغشير"
+      ],
+      "normalized_keys": [
+        "باب بن غشير",
+        "باب بنغشير"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "باب عكارة",
+      "proposed_aliases": [
+        "باب عكارة",
+        "باب عكاره"
+      ],
+      "normalized_keys": [
+        "باب عكاره"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "بن عاشور",
+      "proposed_aliases": [
+        "بن عاشور",
+        "بنعاشور"
+      ],
+      "normalized_keys": [
+        "بن عاشور",
+        "بنعاشور"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "بوابة الجبس",
+      "proposed_aliases": [
+        "بوابة الجبس",
+        "بوابه الجبس"
+      ],
+      "normalized_keys": [
+        "بوابه الجبس"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "بوستة",
+      "proposed_aliases": [
+        "بوستة",
+        "بوسته"
+      ],
+      "normalized_keys": [
+        "بوسته"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "تاجوراء",
+      "proposed_aliases": [
+        "تاجوراء",
+        "تاجورا",
+        "تاجورة",
+        "تاجوره"
+      ],
+      "normalized_keys": [
+        "تاجورا",
+        "تاجوراء",
+        "تاجوره"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "جنزور",
+      "proposed_aliases": [
+        "جنزور"
+      ],
+      "normalized_keys": [
+        "جنزور"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "حي الأندلس",
+      "proposed_aliases": [
+        "حي الأندلس",
+        "حي الاندلس",
+        "حي اندلس",
+        "الاندلس"
+      ],
+      "normalized_keys": [
+        "الاندلس",
+        "حي الاندلس",
+        "حي اندلس"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "حي الاكواخ",
+      "proposed_aliases": [
+        "حي الاكواخ",
+        "حي الأكواخ",
+        "الاكواخ"
+      ],
+      "normalized_keys": [
+        "الاكواخ",
+        "حي الاكواخ"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "حي الانتصار",
+      "proposed_aliases": [
+        "حي الانتصار",
+        "حي الإنتصار"
+      ],
+      "normalized_keys": [
+        "حي الانتصار"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "حي السياحية",
+      "proposed_aliases": [
+        "حي السياحية",
+        "السياحية",
+        "السياحيه"
+      ],
+      "normalized_keys": [
+        "السياحيه",
+        "حي السياحيه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "حي دمشق",
+      "proposed_aliases": [
+        "حي دمشق"
+      ],
+      "normalized_keys": [
+        "حي دمشق"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "خلة الفرجان",
+      "proposed_aliases": [
+        "خلة الفرجان",
+        "خله الفرجان",
+        "خلةفرجان"
+      ],
+      "normalized_keys": [
+        "خله الفرجان",
+        "خلهفرجان"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "رأس حسن",
+      "proposed_aliases": [
+        "رأس حسن",
+        "راس حسن",
+        "راسحسن"
+      ],
+      "normalized_keys": [
+        "راس حسن",
+        "راسحسن"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "زاوية الدهماني",
+      "proposed_aliases": [
+        "زاوية الدهماني",
+        "زاويه الدهماني",
+        "زاوية الدهمانى"
+      ],
+      "normalized_keys": [
+        "زاويه الدهماني"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "زناته",
+      "proposed_aliases": [
+        "زناته",
+        "زناتة"
+      ],
+      "normalized_keys": [
+        "زناته"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "سوق التلات",
+      "proposed_aliases": [
+        "سوق التلات",
+        "سوق الثلاث",
+        "سوق التلاث"
+      ],
+      "normalized_keys": [
+        "سوق التلات",
+        "سوق التلاث",
+        "سوق الثلاث"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "سوق الجمعة",
+      "proposed_aliases": [
+        "سوق الجمعة",
+        "سوق الجمعه",
+        "سوقجمعه"
+      ],
+      "normalized_keys": [
+        "سوق الجمعه",
+        "سوقجمعه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "سوق الخميس امسحل",
+      "proposed_aliases": [
+        "سوق الخميس امسحل",
+        "سوق الخميس امساحل"
+      ],
+      "normalized_keys": [
+        "سوق الخميس امساحل",
+        "سوق الخميس امسحل"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "سوق السبت",
+      "proposed_aliases": [
+        "سوق السبت"
+      ],
+      "normalized_keys": [
+        "سوق السبت"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "سيزتي",
+      "proposed_aliases": [
+        "سيزتي",
+        "سيزتى"
+      ],
+      "normalized_keys": [
+        "سيزتي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "شارع الجمهوريه",
+      "proposed_aliases": [
+        "شارع الجمهوريه",
+        "شارع الجمهورية"
+      ],
+      "normalized_keys": [
+        "شارع الجمهوريه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "شارع الزاويه",
+      "proposed_aliases": [
+        "شارع الزاويه",
+        "شارع الزاوية"
+      ],
+      "normalized_keys": [
+        "شارع الزاويه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "شارع الصريم",
+      "proposed_aliases": [
+        "شارع الصريم"
+      ],
+      "normalized_keys": [
+        "شارع الصريم"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "شارع الظل",
+      "proposed_aliases": [
+        "شارع الظل"
+      ],
+      "normalized_keys": [
+        "شارع الظل"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "شارع المدار",
+      "proposed_aliases": [
+        "شارع المدار"
+      ],
+      "normalized_keys": [
+        "شارع المدار"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "شارع المعري",
+      "proposed_aliases": [
+        "شارع المعري"
+      ],
+      "normalized_keys": [
+        "شارع المعري"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "شارع النصر",
+      "proposed_aliases": [
+        "شارع النصر"
+      ],
+      "normalized_keys": [
+        "شارع النصر"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "صلاح الدين",
+      "proposed_aliases": [
+        "صلاح الدين",
+        "صلاحالدين"
+      ],
+      "normalized_keys": [
+        "صلاح الدين",
+        "صلاحالدين"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "ضواحي طرابلس صباحا",
+      "proposed_aliases": [
+        "ضواحي طرابلس صباحا"
+      ],
+      "normalized_keys": [
+        "ضواحي طرابلس صباحا"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "طرابلس نسائي",
+      "proposed_aliases": [
+        "طرابلس نسائي"
+      ],
+      "normalized_keys": [
+        "طرابلس نسائي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "طريق السكة",
+      "proposed_aliases": [
+        "طريق السكة",
+        "طريق السكه"
+      ],
+      "normalized_keys": [
+        "طريق السكه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "طريق السور",
+      "proposed_aliases": [
+        "طريق السور"
+      ],
+      "normalized_keys": [
+        "طريق السور"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "طريق الشط",
+      "proposed_aliases": [
+        "طريق الشط"
+      ],
+      "normalized_keys": [
+        "طريق الشط"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "طريق الشوك",
+      "proposed_aliases": [
+        "طريق الشوك"
+      ],
+      "normalized_keys": [
+        "طريق الشوك"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "طريق المشتل",
+      "proposed_aliases": [
+        "طريق المشتل"
+      ],
+      "normalized_keys": [
+        "طريق المشتل"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "طريق المطار",
+      "proposed_aliases": [
+        "طريق المطار"
+      ],
+      "normalized_keys": [
+        "طريق المطار"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "عرادة",
+      "proposed_aliases": [
+        "عرادة",
+        "عراده"
+      ],
+      "normalized_keys": [
+        "عراده"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "عمر المختار",
+      "proposed_aliases": [
+        "عمر المختار"
+      ],
+      "normalized_keys": [
+        "عمر المختار"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "عين زارة",
+      "proposed_aliases": [
+        "عين زارة",
+        "عين زاره",
+        "عينزارة",
+        "عينزاره"
+      ],
+      "normalized_keys": [
+        "عين زاره",
+        "عينزاره"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "غرغور",
+      "proposed_aliases": [
+        "غرغور"
+      ],
+      "normalized_keys": [
+        "غرغور"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "غوط الشعال",
+      "proposed_aliases": [
+        "غوط الشعال",
+        "غوطشعال"
+      ],
+      "normalized_keys": [
+        "غوط الشعال",
+        "غوطشعال"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "فشلوم",
+      "proposed_aliases": [
+        "فشلوم"
+      ],
+      "normalized_keys": [
+        "فشلوم"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "قرجي",
+      "proposed_aliases": [
+        "قرجي",
+        "قرجى"
+      ],
+      "normalized_keys": [
+        "قرجي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "قرقارش",
+      "proposed_aliases": [
+        "قرقارش"
+      ],
+      "normalized_keys": [
+        "قرقارش"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "قصر بن غشير",
+      "proposed_aliases": [
+        "قصر بن غشير",
+        "قصر بنغشير"
+      ],
+      "normalized_keys": [
+        "قصر بن غشير",
+        "قصر بنغشير"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "كشلاف",
+      "proposed_aliases": [
+        "كشلاف"
+      ],
+      "normalized_keys": [
+        "كشلاف"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "مشروع الهضبة",
+      "proposed_aliases": [
+        "مشروع الهضبة",
+        "مشروع الهضبه"
+      ],
+      "normalized_keys": [
+        "مشروع الهضبه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "مصنع النجمة",
+      "proposed_aliases": [
+        "مصنع النجمة"
+      ],
+      "normalized_keys": [
+        "مصنع النجمه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "ميزران",
+      "proposed_aliases": [
+        "ميزران"
+      ],
+      "normalized_keys": [
+        "ميزران"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "نادي الاتحاد",
+      "proposed_aliases": [
+        "نادي الاتحاد"
+      ],
+      "normalized_keys": [
+        "نادي الاتحاد"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "وادي الربيع",
+      "proposed_aliases": [
+        "وادي الربيع",
+        "وادى الربيع",
+        "واديالربيع"
+      ],
+      "normalized_keys": [
+        "وادي الربيع",
+        "واديالربيع"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "طرابلس (خاصة)",
+      "area_erp": "ولي العهد",
+      "proposed_aliases": [
+        "ولي العهد",
+        "ولى العهد"
+      ],
+      "normalized_keys": [
+        "ولي العهد"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "9 يوليو",
+      "proposed_aliases": [
+        "9 يوليو"
+      ],
+      "normalized_keys": [
+        "9 يوليو"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "ابوروية",
+      "proposed_aliases": [
+        "ابوروية",
+        "ابو روية",
+        "بو روية",
+        "بروية",
+        "بوروية"
+      ],
+      "normalized_keys": [
+        "ابو رويه",
+        "ابورويه",
+        "برويه",
+        "بو رويه",
+        "بورويه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "ابوشعالة",
+      "proposed_aliases": [
+        "ابوشعالة",
+        "ابو شعالة",
+        "بو شعالة",
+        "بوشعالة"
+      ],
+      "normalized_keys": [
+        "ابو شعاله",
+        "ابوشعاله",
+        "بو شعاله",
+        "بوشعاله"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "ازريق",
+      "proposed_aliases": [
+        "ازريق",
+        "أزريق",
+        "زريق"
+      ],
+      "normalized_keys": [
+        "ازريق",
+        "زريق"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "اقزير",
+      "proposed_aliases": [
+        "اقزير",
+        "أقزير",
+        "قزير"
+      ],
+      "normalized_keys": [
+        "اقزير",
+        "قزير"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الثقيل",
+      "proposed_aliases": [
+        "الثقيل",
+        "ثقيل"
+      ],
+      "normalized_keys": [
+        "الثقيل",
+        "ثقيل"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "ثقيل"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الدافنية",
+      "proposed_aliases": [
+        "الدافنية",
+        "الدافنيه",
+        "دافنية"
+      ],
+      "normalized_keys": [
+        "الدافنيه",
+        "دافنيه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الرملة",
+      "proposed_aliases": [
+        "الرملة",
+        "الرمله",
+        "رملة"
+      ],
+      "normalized_keys": [
+        "الرمله",
+        "رمله"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الرويسات",
+      "proposed_aliases": [
+        "الرويسات",
+        "رويسات"
+      ],
+      "normalized_keys": [
+        "الرويسات",
+        "رويسات"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الزروق",
+      "proposed_aliases": [
+        "الزروق",
+        "زروق"
+      ],
+      "normalized_keys": [
+        "الزروق",
+        "زروق"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الشواهدة",
+      "proposed_aliases": [
+        "الشواهدة",
+        "الشواهده",
+        "شواهدة"
+      ],
+      "normalized_keys": [
+        "الشواهده",
+        "شواهده"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الغيران",
+      "proposed_aliases": [
+        "الغيران",
+        "غيران"
+      ],
+      "normalized_keys": [
+        "الغيران",
+        "غيران"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الغيران الساحلي",
+      "proposed_aliases": [
+        "الغيران الساحلي",
+        "غيران الساحلي"
+      ],
+      "normalized_keys": [
+        "الغيران الساحلي",
+        "غيران الساحلي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "المطاردة",
+      "proposed_aliases": [
+        "المطاردة",
+        "المطارده",
+        "مطاردة"
+      ],
+      "normalized_keys": [
+        "المطارده",
+        "مطارده"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "المقاصبة",
+      "proposed_aliases": [
+        "المقاصبة",
+        "المقاصبه",
+        "مقاصبة"
+      ],
+      "normalized_keys": [
+        "المقاصبه",
+        "مقاصبه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "المقاوبة",
+      "proposed_aliases": [
+        "المقاوبة",
+        "المقاوبه",
+        "مقاوبة"
+      ],
+      "normalized_keys": [
+        "المقاوبه",
+        "مقاوبه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "المنطقة الحرة",
+      "proposed_aliases": [
+        "المنطقة الحرة",
+        "المنطقه الحره",
+        "منطقة الحرة"
+      ],
+      "normalized_keys": [
+        "المنطقه الحره",
+        "منطقه الحره"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "منطقة الحرة"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "اولاد بعيو",
+      "proposed_aliases": [
+        "اولاد بعيو",
+        "أولاد بعيو",
+        "اولادبعيو"
+      ],
+      "normalized_keys": [
+        "اولاد بعيو",
+        "اولادبعيو"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "ذات الرمال",
+      "proposed_aliases": [
+        "ذات الرمال"
+      ],
+      "normalized_keys": [
+        "ذات الرمال"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "راس الطوبة",
+      "proposed_aliases": [
+        "راس الطوبة",
+        "رأس الطوبة",
+        "راس الطوبه"
+      ],
+      "normalized_keys": [
+        "راس الطوبه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "زاوية المحجوب",
+      "proposed_aliases": [
+        "زاوية المحجوب",
+        "زاويه المحجوب"
+      ],
+      "normalized_keys": [
+        "زاويه المحجوب"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع الاداعة",
+      "proposed_aliases": [
+        "شارع الاداعة",
+        "شارع الاذاعة",
+        "شارع الإذاعة"
+      ],
+      "normalized_keys": [
+        "شارع الاداعه",
+        "شارع الاذاعه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع المطبات",
+      "proposed_aliases": [
+        "شارع المطبات"
+      ],
+      "normalized_keys": [
+        "شارع المطبات"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع الهلال",
+      "proposed_aliases": [
+        "شارع الهلال"
+      ],
+      "normalized_keys": [
+        "شارع الهلال"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع بازينة",
+      "proposed_aliases": [
+        "شارع بازينة",
+        "شارع بازينه"
+      ],
+      "normalized_keys": [
+        "شارع بازينه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع بنغازي",
+      "proposed_aliases": [
+        "شارع بنغازي"
+      ],
+      "normalized_keys": [
+        "شارع بنغازي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع طرابلس",
+      "proposed_aliases": [
+        "شارع طرابلس"
+      ],
+      "normalized_keys": [
+        "شارع طرابلس"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "طريق المطار",
+      "proposed_aliases": [
+        "طريق المطار"
+      ],
+      "normalized_keys": [
+        "طريق المطار"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "طمينة",
+      "proposed_aliases": [
+        "طمينة",
+        "طمينه"
+      ],
+      "normalized_keys": [
+        "طمينه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "كرزاز",
+      "proposed_aliases": [
+        "كرزاز"
+      ],
+      "normalized_keys": [
+        "كرزاز"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "مصراتة",
+      "proposed_aliases": [
+        "مصراتة"
+      ],
+      "normalized_keys": [
+        "مصراته"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "ميدان النصر",
+      "proposed_aliases": [
+        "ميدان النصر"
+      ],
+      "normalized_keys": [
+        "ميدان النصر"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "يـدر",
+      "proposed_aliases": [
+        "يـدر",
+        "يدر"
+      ],
+      "normalized_keys": [
+        "يدر"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "ارض الحراسة",
+      "proposed_aliases": [
+        "ارض الحراسة",
+        "أرض الحراسة",
+        "ارض الحراسه"
+      ],
+      "normalized_keys": [
+        "ارض الحراسه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "ارض الملموم",
+      "proposed_aliases": [
+        "ارض الملموم",
+        "أرض الملموم"
+      ],
+      "normalized_keys": [
+        "ارض الملموم"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "ارض بعيرة",
+      "proposed_aliases": [
+        "ارض بعيرة",
+        "ارض بعيره",
+        "أرض بعيرة"
+      ],
+      "normalized_keys": [
+        "ارض بعيره"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "ارض بن علي",
+      "proposed_aliases": [
+        "ارض بن علي",
+        "أرض بن علي"
+      ],
+      "normalized_keys": [
+        "ارض بن علي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "ارض زواوة",
+      "proposed_aliases": [
+        "ارض زواوة",
+        "ارض زواوه",
+        "أرض زواوة"
+      ],
+      "normalized_keys": [
+        "ارض زواوه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "ارض قريش",
+      "proposed_aliases": [
+        "ارض قريش",
+        "أرض قريش"
+      ],
+      "normalized_keys": [
+        "ارض قريش"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الالبان",
+      "proposed_aliases": [
+        "الالبان",
+        "الألبان",
+        "البان"
+      ],
+      "normalized_keys": [
+        "الالبان",
+        "البان"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "البان"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "البركة",
+      "proposed_aliases": [
+        "البركة",
+        "البركه",
+        "بركة"
+      ],
+      "normalized_keys": [
+        "البركه",
+        "بركه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الثامة",
+      "proposed_aliases": [
+        "الثامة",
+        "الثامه",
+        "ثامة"
+      ],
+      "normalized_keys": [
+        "الثامه",
+        "ثامه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الحدائق",
+      "proposed_aliases": [
+        "الحدائق",
+        "حدائق"
+      ],
+      "normalized_keys": [
+        "الحدائق",
+        "حدائق"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "حدائق"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الحليس",
+      "proposed_aliases": [
+        "الحليس",
+        "حليس"
+      ],
+      "normalized_keys": [
+        "الحليس",
+        "حليس"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "حليس"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الرجمة",
+      "proposed_aliases": [
+        "الرجمة",
+        "الرجمه",
+        "رجمة"
+      ],
+      "normalized_keys": [
+        "الرجمه",
+        "رجمه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الرحبة",
+      "proposed_aliases": [
+        "الرحبة",
+        "الرحبه",
+        "رحبة"
+      ],
+      "normalized_keys": [
+        "الرحبه",
+        "رحبه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الرويسات",
+      "proposed_aliases": [
+        "الرويسات",
+        "رويسات"
+      ],
+      "normalized_keys": [
+        "الرويسات",
+        "رويسات"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الزيتونة",
+      "proposed_aliases": [
+        "الزيتونة",
+        "الزيتونه",
+        "زيتونة"
+      ],
+      "normalized_keys": [
+        "الزيتونه",
+        "زيتونه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "السرتي",
+      "proposed_aliases": [
+        "السرتي",
+        "سرتي"
+      ],
+      "normalized_keys": [
+        "السرتي",
+        "سرتي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "سرتي"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "السرتية",
+      "proposed_aliases": [
+        "السرتية",
+        "السرتيه",
+        "سرتية"
+      ],
+      "normalized_keys": [
+        "السرتيه",
+        "سرتيه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "سرتية"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "السلمانى الشرقى",
+      "proposed_aliases": [
+        "السلمانى الشرقى",
+        "السلماني الشرقي",
+        "سلماني شرقي",
+        "سلمانى الشرقى"
+      ],
+      "normalized_keys": [
+        "السلماني الشرقي",
+        "سلماني الشرقي",
+        "سلماني شرقي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "سلمانى الشرقى"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "السلماني الغربي",
+      "proposed_aliases": [
+        "السلماني الغربي",
+        "سلماني غربي",
+        "سلماني الغربي"
+      ],
+      "normalized_keys": [
+        "السلماني الغربي",
+        "سلماني الغربي",
+        "سلماني غربي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "سلماني الغربي"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "السليني",
+      "proposed_aliases": [
+        "السليني",
+        "سليني"
+      ],
+      "normalized_keys": [
+        "السليني",
+        "سليني"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "سليني"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "السيدة عائشة",
+      "proposed_aliases": [
+        "السيدة عائشة",
+        "سيدة عائشة"
+      ],
+      "normalized_keys": [
+        "السيده عائشه",
+        "سيده عائشه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "سيدة عائشة"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الصابرى",
+      "proposed_aliases": [
+        "الصابرى",
+        "الصابري",
+        "صابري",
+        "صابرى"
+      ],
+      "normalized_keys": [
+        "الصابري",
+        "صابري"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "صابرى"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الطلحية",
+      "proposed_aliases": [
+        "الطلحية",
+        "الطلحيه",
+        "طلحية"
+      ],
+      "normalized_keys": [
+        "الطلحيه",
+        "طلحيه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "طلحية"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الفعكات",
+      "proposed_aliases": [
+        "الفعكات",
+        "فعكات"
+      ],
+      "normalized_keys": [
+        "الفعكات",
+        "فعكات"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "فعكات"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الفويهات",
+      "proposed_aliases": [
+        "الفويهات",
+        "فويهات"
+      ],
+      "normalized_keys": [
+        "الفويهات",
+        "فويهات"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "القوارشة",
+      "proposed_aliases": [
+        "القوارشة",
+        "القوارشه",
+        "قوارشة"
+      ],
+      "normalized_keys": [
+        "القوارشه",
+        "قوارشه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الكاتربيل",
+      "proposed_aliases": [
+        "الكاتربيل",
+        "كاتربيل"
+      ],
+      "normalized_keys": [
+        "الكاتربيل",
+        "كاتربيل"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الكويفية",
+      "proposed_aliases": [
+        "الكويفية",
+        "الكويفيه",
+        "كويفية"
+      ],
+      "normalized_keys": [
+        "الكويفيه",
+        "كويفيه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الكيش",
+      "proposed_aliases": [
+        "الكيش",
+        "كيش"
+      ],
+      "normalized_keys": [
+        "الكيش",
+        "كيش"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الليثي",
+      "proposed_aliases": [
+        "الليثي",
+        "الليثى",
+        "ليثي"
+      ],
+      "normalized_keys": [
+        "الليثي",
+        "ليثي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الماجوري",
+      "proposed_aliases": [
+        "الماجوري",
+        "الماجورى",
+        "ماجوري"
+      ],
+      "normalized_keys": [
+        "الماجوري",
+        "ماجوري"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "المساكن",
+      "proposed_aliases": [
+        "المساكن",
+        "مساكن"
+      ],
+      "normalized_keys": [
+        "المساكن",
+        "مساكن"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "مساكن"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الهواري",
+      "proposed_aliases": [
+        "الهواري",
+        "هواري"
+      ],
+      "normalized_keys": [
+        "الهواري",
+        "هواري"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "الوحيشي",
+      "proposed_aliases": [
+        "الوحيشي",
+        "وحيشي"
+      ],
+      "normalized_keys": [
+        "الوحيشي",
+        "وحيشي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation",
+      "article_variant_added": "وحيشي"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "ام مبروكة",
+      "proposed_aliases": [
+        "ام مبروكة",
+        "أم مبروكة",
+        "ام مبروكه"
+      ],
+      "normalized_keys": [
+        "ام مبروكه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بلعون",
+      "proposed_aliases": [
+        "بلعون"
+      ],
+      "normalized_keys": [
+        "بلعون"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بن يونس",
+      "proposed_aliases": [
+        "بن يونس",
+        "بنيونس"
+      ],
+      "normalized_keys": [
+        "بن يونس",
+        "بنيونس"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بنينا",
+      "proposed_aliases": [
+        "بنينا"
+      ],
+      "normalized_keys": [
+        "بنينا"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بو عطني",
+      "proposed_aliases": [
+        "بو عطني",
+        "بوعطني",
+        "ابو عطني"
+      ],
+      "normalized_keys": [
+        "ابو عطني",
+        "بو عطني",
+        "بوعطني"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بودزيرة",
+      "proposed_aliases": [
+        "بودزيرة",
+        "بو دزيرة",
+        "بودزيره"
+      ],
+      "normalized_keys": [
+        "بو دزيره",
+        "بودزيره"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بوصنيب",
+      "proposed_aliases": [
+        "بوصنيب",
+        "بو صنيب"
+      ],
+      "normalized_keys": [
+        "بو صنيب",
+        "بوصنيب"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بوقعيقيص",
+      "proposed_aliases": [
+        "بوقعيقيص",
+        "بو قعيقيص"
+      ],
+      "normalized_keys": [
+        "بو قعيقيص",
+        "بوقعيقيص"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بوهادي",
+      "proposed_aliases": [
+        "بوهادي",
+        "بو هادي"
+      ],
+      "normalized_keys": [
+        "بو هادي",
+        "بوهادي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "بوهديمة",
+      "proposed_aliases": [
+        "بوهديمة",
+        "بو هديمة",
+        "بوهديمه"
+      ],
+      "normalized_keys": [
+        "بو هديمه",
+        "بوهديمه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "تيكه",
+      "proposed_aliases": [
+        "تيكه",
+        "تيكة"
+      ],
+      "normalized_keys": [
+        "تيكه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "جليانة",
+      "proposed_aliases": [
+        "جليانة",
+        "جليانه"
+      ],
+      "normalized_keys": [
+        "جليانه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "حجاز",
+      "proposed_aliases": [
+        "حجاز"
+      ],
+      "normalized_keys": [
+        "حجاز"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "حى السلام",
+      "proposed_aliases": [
+        "حى السلام",
+        "حي السلام"
+      ],
+      "normalized_keys": [
+        "حي السلام"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "حي الدولار",
+      "proposed_aliases": [
+        "حي الدولار"
+      ],
+      "normalized_keys": [
+        "حي الدولار"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "حي الفاتح",
+      "proposed_aliases": [
+        "حي الفاتح"
+      ],
+      "normalized_keys": [
+        "حي الفاتح"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "حي دبي",
+      "proposed_aliases": [
+        "حي دبي"
+      ],
+      "normalized_keys": [
+        "حي دبي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "حي قطر",
+      "proposed_aliases": [
+        "حي قطر"
+      ],
+      "normalized_keys": [
+        "حي قطر"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "دقادوستة",
+      "proposed_aliases": [
+        "دقادوستة",
+        "دقادوسته"
+      ],
+      "normalized_keys": [
+        "دقادوسته"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "راس اعبيدة",
+      "proposed_aliases": [
+        "راس اعبيدة",
+        "رأس اعبيدة",
+        "راس اعبيده"
+      ],
+      "normalized_keys": [
+        "راس اعبيده"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "رويصات",
+      "proposed_aliases": [
+        "رويصات",
+        "الرويصات"
+      ],
+      "normalized_keys": [
+        "الرويصات",
+        "رويصات"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "زمزم",
+      "proposed_aliases": [
+        "زمزم"
+      ],
+      "normalized_keys": [
+        "زمزم"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "سوق الحوت",
+      "proposed_aliases": [
+        "سوق الحوت"
+      ],
+      "normalized_keys": [
+        "سوق الحوت"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "سوق الفحم",
+      "proposed_aliases": [
+        "سوق الفحم"
+      ],
+      "normalized_keys": [
+        "سوق الفحم"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "سيدي حسين",
+      "proposed_aliases": [
+        "سيدي حسين"
+      ],
+      "normalized_keys": [
+        "سيدي حسين"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "سيدي خليفه",
+      "proposed_aliases": [
+        "سيدي خليفه",
+        "سيدي خليفة"
+      ],
+      "normalized_keys": [
+        "سيدي خليفه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "سيدي فرج",
+      "proposed_aliases": [
+        "سيدي فرج"
+      ],
+      "normalized_keys": [
+        "سيدي فرج"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "سيدي منصور",
+      "proposed_aliases": [
+        "سيدي منصور"
+      ],
+      "normalized_keys": [
+        "سيدي منصور"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "سيدي يونس",
+      "proposed_aliases": [
+        "سيدي يونس"
+      ],
+      "normalized_keys": [
+        "سيدي يونس"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شاارع البث",
+      "proposed_aliases": [
+        "شاارع البث",
+        "شارع البث"
+      ],
+      "normalized_keys": [
+        "شاارع البث",
+        "شارع البث"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع الجلاء",
+      "proposed_aliases": [
+        "شارع الجلاء"
+      ],
+      "normalized_keys": [
+        "شارع الجلاء"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع الخليج",
+      "proposed_aliases": [
+        "شارع الخليج"
+      ],
+      "normalized_keys": [
+        "شارع الخليج"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع المركبات",
+      "proposed_aliases": [
+        "شارع المركبات"
+      ],
+      "normalized_keys": [
+        "شارع المركبات"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع النفسية",
+      "proposed_aliases": [
+        "شارع النفسية"
+      ],
+      "normalized_keys": [
+        "شارع النفسيه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع الوادي",
+      "proposed_aliases": [
+        "شارع الوادي"
+      ],
+      "normalized_keys": [
+        "شارع الوادي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع دبي",
+      "proposed_aliases": [
+        "شارع دبي"
+      ],
+      "normalized_keys": [
+        "شارع دبي"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع عشرين",
+      "proposed_aliases": [
+        "شارع عشرين"
+      ],
+      "normalized_keys": [
+        "شارع عشرين"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع عمر بن العاص",
+      "proposed_aliases": [
+        "شارع عمر بن العاص",
+        "شارع عمرو بن العاص"
+      ],
+      "normalized_keys": [
+        "شارع عمر بن العاص",
+        "شارع عمرو بن العاص"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شبنه",
+      "proposed_aliases": [
+        "شبنه",
+        "شبنة"
+      ],
+      "normalized_keys": [
+        "شبنه"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شيل بوبكر",
+      "proposed_aliases": [
+        "شيل بوبكر",
+        "شيل بو بكر"
+      ],
+      "normalized_keys": [
+        "شيل بو بكر",
+        "شيل بوبكر"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "طابلينو",
+      "proposed_aliases": [
+        "طابلينو"
+      ],
+      "normalized_keys": [
+        "طابلينو"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "طريق النهر",
+      "proposed_aliases": [
+        "طريق النهر"
+      ],
+      "normalized_keys": [
+        "طريق النهر"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "طلحية",
+      "proposed_aliases": [
+        "طلحية",
+        "طلحيه"
+      ],
+      "normalized_keys": [
+        "طلحيه"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "عمارات 602",
+      "proposed_aliases": [
+        "عمارات 602",
+        "عمارات602"
+      ],
+      "normalized_keys": [
+        "عمارات 602",
+        "عمارات602"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "فينيسيا",
+      "proposed_aliases": [
+        "فينيسيا",
+        "فينسيا"
+      ],
+      "normalized_keys": [
+        "فينسيا",
+        "فينيسيا"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "قاريونس",
+      "proposed_aliases": [
+        "قاريونس",
+        "قاري يونس"
+      ],
+      "normalized_keys": [
+        "قاري يونس",
+        "قاريونس"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "قصر سندباد",
+      "proposed_aliases": [
+        "قصر سندباد"
+      ],
+      "normalized_keys": [
+        "قصر سندباد"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "قنفودة",
+      "proposed_aliases": [
+        "قنفودة",
+        "قنفوده"
+      ],
+      "normalized_keys": [
+        "قنفوده"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "كوبري طرابلس",
+      "proposed_aliases": [
+        "كوبري طرابلس",
+        "كبرى طرابلس",
+        "كبري طرابلس"
+      ],
+      "normalized_keys": [
+        "كبري طرابلس",
+        "كوبري طرابلس"
+      ],
+      "review_required_without_city": true,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "مفرق الدرابيك",
+      "proposed_aliases": [
+        "مفرق الدرابيك",
+        "مفترق الدرابيك"
+      ],
+      "normalized_keys": [
+        "مفترق الدرابيك",
+        "مفرق الدرابيك"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "هايتي",
+      "proposed_aliases": [
+        "هايتي"
+      ],
+      "normalized_keys": [
+        "هايتي"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "وكالات",
+      "proposed_aliases": [
+        "وكالات"
+      ],
+      "normalized_keys": [
+        "وكالات"
+      ],
+      "review_required_without_city": false,
+      "status": "user_reviewed_pending_validation"
+    }
+  ],
+  "internal_normalized_collisions": {
+    "طريق المطار": [
+      [
+        "طرابلس (خاصة)",
+        "طريق المطار"
+      ],
+      [
+        "مصراتة .",
+        "طريق المطار"
+      ]
+    ],
+    "الرويسات": [
+      [
+        "بنغازي .",
+        "الرويسات"
+      ],
+      [
+        "مصراتة .",
+        "الرويسات"
+      ]
+    ],
+    "رويسات": [
+      [
+        "بنغازي .",
+        "الرويسات"
+      ],
+      [
+        "مصراتة .",
+        "الرويسات"
+      ]
+    ],
+    "طلحيه": [
+      [
+        "بنغازي .",
+        "الطلحية"
+      ],
+      [
+        "بنغازي .",
+        "طلحية"
+      ]
+    ]
+  },
+  "known_external_exact_collision": [
+    "الرجمة: بنغازي . / الرجمة versus الرجمة . / الرجمة"
+  ]
+}

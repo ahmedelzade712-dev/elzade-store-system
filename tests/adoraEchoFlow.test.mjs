@@ -197,7 +197,7 @@ function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup 
   const order = { id: "order", order_code: "A1013", courier_id: mayar ? null : "courier" };
   const tables = {
     adora_order_echo_inbox: [event, old],
-    cities: [{ id: "city", name: mayar ? "بنغازي" : "طرابلس (خاصة)", is_active: true, mayar_zone_id: mayar ? 3 : null }],
+    cities: [{ id: "city", name: mayar ? "بنغازي ." : "طرابلس (خاصة)", is_active: true, mayar_zone_id: mayar ? 3 : null }],
     areas: [{ id: "area", city_id: "city", name: mayar ? "الليثي" : "الفرناج", is_active: true, mayar_subzone_id: mayar ? 4 : null }],
     customers: [],
     orders: [order],
@@ -206,7 +206,7 @@ function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup 
     product_variants: [{ id: "variant", store_id: "store", product_id: "product", color: "black", size: "XL", is_active: true, stock_quantity: 8, sale_price: 100, cost_price: 50 }],
     stores: [{ id: "store", name: "Adora", is_active: true }],
   };
-  if (conflictingCity) tables.cities.push({ id: "misrata", name: "مصراتة", is_active: true, mayar_zone_id: 7 });
+  if (conflictingCity) { tables.cities.push({ id: "misrata", name: "مصراتة .", is_active: true, mayar_zone_id: 7 }); tables.areas.push({ id: "misrata-city-area", city_id: "misrata", name: "مصراتة", is_active: true, mayar_subzone_id: 8 }); }
   let orderCalls = 0;
   const db = fakeDb(tables, async (method, args) => {
     if (method === "adora_make_order_cleanup_allowed") return { data: allowMakeCleanup() };
@@ -332,7 +332,7 @@ test("a complete latest address resolves preview only while order creation still
   await processNextEcho({ ...dryRun, pageId, psid });
   assert.equal(dryRun.event.state, "dry_run_ready");
   assert.equal(dryRun.event.result.city, "طرابلس (خاصة)");
-  assert.deepEqual(dryRun.event.result.contactSource.candidateCities, ["طرابلس (خاصة)", "مصراتة"]);
+  assert.deepEqual(dryRun.event.result.contactSource.candidateCities, ["طرابلس (خاصة)", "مصراتة ."]);
   assert.equal(dryRun.orderCalls(), 0);
 
   const live = workerFixture({ conflictingCity: true });
