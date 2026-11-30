@@ -10,12 +10,12 @@ export function classifySaleText(text) {
   if(value.length>4096)return {kind:"review",reason:"SALE_TEXT_TOO_LONG"};
   const items=[];
   let prefix=value;
-  const last=/(?:^|\s)([A-Za-z][0-9]{2,})\s*\/\s*([A-Za-z0-9]+)\s*\/\s*([0-9]+)$/u;
+  const last=/(?:^|\s)([A-Za-z][0-9]{2,})\s*\/\s*([A-Za-z0-9]+)(?:\s*\/\s*([^\s/]+))?$/u;
   while(true){
     const m=last.exec(prefix);
     if(!m)break;
-    const quantity=Number(m[3]);
-    if(!Number.isSafeInteger(quantity)||quantity<1||quantity>2147483647)return {kind:"review",reason:"INVALID_QUANTITY"};
+    const quantity=m[3]===undefined?1:Number(m[3]);
+    if((m[3]!==undefined&&!/^\d+$/.test(m[3]))||!Number.isSafeInteger(quantity)||quantity<1||quantity>2147483647)return {kind:"review",reason:"INVALID_QUANTITY"};
     items.unshift({code:m[1].toUpperCase(),size:m[2].toUpperCase(),quantity});
     prefix=prefix.slice(0,m.index).trimEnd();
   }
@@ -24,11 +24,18 @@ export function classifySaleText(text) {
   if(new Set(items.map(i=>i.code+"/"+i.size)).size!==items.length)return {kind:"review",reason:"DUPLICATE_ITEM_USE_QUANTITY"};
   if(!Number.isSafeInteger(items.reduce((s,i)=>s+i.quantity,0))||items.reduce((s,i)=>s+i.quantity,0)>2147483647)return {kind:"review",reason:"INVALID_TOTAL_QUANTITY"};
   // Require one explicit total; never infer a bank credit or a discounted unit price.
-  const totalLine=/^(?:الإجمالي|الاجمالي|الإجمالى|الاجمالى)\s*[:：]?\s*([0-9]+(?:[.٫][0-9]{1,3})?)\s*(?:د\.?\s*ل\.?|د|دينار(?:\s+ليبي)?)(?:\s+بالتوصيل)?\s*$/u;
+  const totalLine=/^(?:الإجمالي|الاجمالي|الإجمالى|الاجمالى)\s*[:：]?\s*([0-9]+(?:[.٫][0-9]{1,3})?)\s*(?:دينار(?:\s+ليبي)?|د\.?\s*ل\.?|د)(?=$|[\s،,.!؟])(?:[\s،,.!؟]+(.*))?$/u;
   const lines=prefix.split(/\r?\n/u).map(s=>s.trim()).filter(Boolean);
   const totalLines=lines.filter(l=>/^(?:الإجمالي|الاجمالي|الإجمالى|الاجمالى)/u.test(l));
   const match=totalLines.length===1?totalLine.exec(totalLines[0]):null;
   if(!match)return {kind:"review",reason:"MISSING_OR_AMBIGUOUS_TOTAL",items};
+  const suffix=match[2]??"";
+  // A delivery note may contain words and punctuation, but no competing amount.
+  if(/[^\p{L}\p{M}\s،,.!؟-]/u.test(suffix)||
+    /(?:^|\s)(?:الا?جمال[يى]|الإجمال[يى]|دينار|المبلغ|السعر|بدل)(?=$|[\s،,.!؟])/u.test(suffix)||
+    lines.some(line=>line!==totalLines[0]&&/[0-9]+(?:[.٫][0-9]+)?\s*(?:دينار|د(?:\.\s*ل)?)(?=$|[\s،,.!؟])/u.test(line))){
+    return {kind:"review",reason:"MISSING_OR_AMBIGUOUS_TOTAL",items};
+  }
   const total=Number(match[1].replace("٫","."));
   if(!Number.isFinite(total)||total>Number.MAX_SAFE_INTEGER/1000)return {kind:"review",reason:"INVALID_TOTAL",items};
   return {kind:"candidate",items,total,paymentReviewRequired:total===0};

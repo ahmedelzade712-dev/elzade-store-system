@@ -11,23 +11,11 @@ const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
 const createOrders = env("ADORA_ECHO_LIVE_ORDERS") === "true";
 const actor = env("ADORA_ECHO_ERP_ACTOR");
 const erpOrigin = env("ADORA_ECHO_ERP_ORIGIN");
-const approvedContactConfig = env("ADORA_ECHO_PILOT_APPROVED_CONTACT");
-let approvedContact = null;
-if (approvedContactConfig) {
-  try {
-    const candidate = JSON.parse(approvedContactConfig);
-    if (typeof candidate?.mid === "string" && candidate.mid.length > 0 &&
-        candidate.city === "طرابلس (خاصة)" && typeof candidate.area === "string" &&
-        candidate.area.length > 0 && typeof candidate.phone === "string" && /^09\d{8}$/.test(candidate.phone)) {
-      approvedContact = candidate;
-    }
-  } catch {
-    // Invalid approval data blocks live processing without exposing its contents.
-  }
-}
+const mayarEnabled = env("ADORA_ECHO_MAYAR_ENABLED") === "true";
 const graph = () => createGraphClient({ token: env("ADORA_ECHO_PAGE_ACCESS_TOKEN") });
 
 async function sendMayar({ orderCode, claim }: { orderCode: string; claim: string }) {
+  if (!mayarEnabled) throw Error("MAYAR_PILOT_NOT_ENABLED");
   const endpoint = new URL("/api/mayar/send-order", erpOrigin);
   if (endpoint.protocol !== "https:") throw Error("INVALID_ERP_ORIGIN");
   endpoint.searchParams.set("code", orderCode);
@@ -61,15 +49,15 @@ Deno.serve(createEchoWebhook({
   },
   process() {
     return processNextEcho({
-      db, pageId, psid, createOrders, actor, sendMayar, approvedContact,
+      db, pageId, psid, createOrders, actor, sendMayar, privateTripoliOnly: !mayarEnabled,
       graphFactory() {
-        if (createOrders && (!actor || (approvedContactConfig ? !approvedContact : !erpOrigin.startsWith("https://")))) throw Error("LIVE_CONFIGURATION_INCOMPLETE");
+        if (createOrders && (!actor || (mayarEnabled && !erpOrigin.startsWith("https://")))) throw Error("LIVE_CONFIGURATION_INCOMPLETE");
         return graph();
       },
     });
   },
   async cleanup() {
-    if (createOrders && !approvedContactConfig) await cleanCompletedEchoLabels({ db, graph: graph(), pageId, psid });
+    if (createOrders) await cleanCompletedEchoLabels({ db, graph: graph(), pageId, psid });
   },
   defer(promise: Promise<unknown>) {
     EdgeRuntime.waitUntil(promise);

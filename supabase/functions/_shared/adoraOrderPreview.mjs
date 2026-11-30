@@ -3,8 +3,9 @@ import { classifySaleText } from "./adoraOrderIntake.mjs";
 import { currentSaleMessages, extractContact } from "./adoraOrderContact.mjs";
 import { shippingRate, planAmounts } from "./adoraOrderPricing.mjs";
 function review(reason){return {state:"review",reason,result:null};}
-export async function prepareSalePreview({db,graph,event,includeOrder=false,onStep=()=>{},approvedContact=null}){
- if(event.classification?.kind!=="candidate")return review(event.classification?.reason||"NOT_SALE_CANDIDATE");
+export async function prepareSalePreview({db,graph,event,includeOrder=false,onStep=()=>{},onClassification=async()=>{},privateTripoliOnly=false}){
+ const reparseLegacy=event.classification?.kind==="review"&&event.classification.reason==="AMBIGUOUS_SALE_FORMAT";
+ if(event.classification?.kind!=="candidate"&&!reparseLegacy)return review(event.classification?.reason||"NOT_SALE_CANDIDATE");
  if(!event.mid||!event.psid||!event.page_id)return review("INVALID_EVENT_IDENTITY");
  onStep("preview_meta_page");
  const me=await graph.request("me",{fields:"id"});
@@ -14,12 +15,14 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
  onStep("preview_sale_window");
  const anchor=history.messages.find(m=>m.id===event.mid&&m.from?.id===event.page_id);
  const classification=classifySaleText(anchor?.message);
- if(classification.kind!=="candidate"||JSON.stringify(classification.items.map(i=>[i.code,i.size,i.quantity]))!==JSON.stringify(event.classification.items.map(i=>[i.code,i.size,i.quantity]))||classification.total!==event.classification.total)return review("SALE_TEXT_NOT_VERIFIED");
+ if(classification.kind!=="candidate")return review(reparseLegacy&&classification.reason?classification.reason:"SALE_TEXT_NOT_VERIFIED");
+ if(!reparseLegacy&&(JSON.stringify(classification.items.map(i=>[i.code,i.size,i.quantity]))!==JSON.stringify(event.classification.items.map(i=>[i.code,i.size,i.quantity]))||classification.total!==event.classification.total))return review("SALE_TEXT_NOT_VERIFIED");
  // A prior outgoing sale marker limits the preview to the next sale. No historical codes enter the cart.
  const earlier=history.messages.filter(m=>m.from?.id===event.page_id&&Date.parse(m.created_time)<Date.parse(anchor.created_time)&&classifySaleText(m.message).kind==="candidate");
  const previousSaleAt=earlier.sort((a,b)=>Date.parse(b.created_time)-Date.parse(a.created_time))[0]?.created_time||null;
  const window=currentSaleMessages({messages:history.messages,mid:event.mid,psid:event.psid,pageId:event.page_id,sentAt:event.sent_at,previousSaleAt,historyComplete:history.historyComplete});
  if(window.kind!=="matched")return review(window.reason);
+ if(reparseLegacy)await onClassification(classification);
  async function data(query){const r=await query;if(r.error)throw Error("ERP_READ_FAILED");return r.data;}
  onStep("preview_erp_destinations");
  const [cities,areas]=await Promise.all([data(db.from("cities").select("id,name,is_active,mayar_zone_id").eq("is_active",true).limit(1000)),data(db.from("areas").select("id,city_id,name,is_active,mayar_subzone_id").eq("is_active",true).limit(1000))]);
@@ -35,19 +38,15 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
    latestContact:lastContact.kind==="matched"?{city:lastContact.city,area:lastContact.area,
     sentAt:latest.created_time,phoneCount:lastContact.phone2?2:1}:null,
   };
-  if((includeOrder&&!approvedContact)||lastContact.kind!=="matched")return {state:"review",reason:contact.reason,result:details};
-  // In order mode only a specifically approved event may use a complete latest address.
+  if(includeOrder||lastContact.kind!=="matched")return {state:"review",reason:contact.reason,result:details};
+  // A complete latest address is evidence for preview; live creation still requires a single city.
   contact=lastContact;
   contactSource={type:"latest_complete_message",sentAt:latest.created_time,candidateCities:details.candidateCities};
  }
  if(contact.kind!=="matched")return review(contact.reason);
- if(approvedContact&&(event.mid!==approvedContact.mid||contact.city!==approvedContact.city||
-  contact.area!==approvedContact.area||contact.phone!==approvedContact.phone||contact.phone2!==null)){
-  return review("PILOT_APPROVED_CONTACT_MISMATCH");
- }
  const shipping=shippingRate(contact);
  if(shipping.kind!=="matched")return review(shipping.reason);
- if(approvedContact&&shipping.channel!=="private_tripoli")return review("PILOT_PRIVATE_TRIPOLI_REQUIRED");
+ if(includeOrder&&privateTripoliOnly&&shipping.channel!=="private_tripoli")return review("MAYAR_PILOT_NOT_ENABLED");
  const phones=[contact.phone,contact.phone2].filter(Boolean);
  // Query exact phone values and check the existing ERP new-order guard, including secondary phone.
  onStep("preview_erp_customer");
@@ -59,7 +58,7 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
  }
  const items=[];
  let storeId=null;
- for(const i of event.classification.items){
+ for(const i of classification.items){
   onStep("preview_erp_product_code");
   const codes=await data(db.from("agent_product_codes").select("code,product_id,color_name").eq("code",i.code).eq("is_active",true).limit(2));
   if(codes.length!==1)return review("PRODUCT_CODE_NOT_UNIQUE_OR_FOUND");
@@ -82,13 +81,13 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
  const stores=await data(db.from("stores").select("id,name").eq("id",storeId).eq("is_active",true).limit(2));
  if(stores.length!==1||stores[0].name!=="Adora")return review("STORE_NOT_ADORA");
  onStep("preview_amounts");
- const plan=planAmounts({total:event.classification.total,shipping,items});
+ const plan=planAmounts({total:classification.total,shipping,items});
  if(plan.kind!=="planned")return review(plan.reason);
  if(plan.cart.some(i=>Math.abs(i.sale_price*100-Math.round(i.sale_price*100))>0.000001||Math.abs(i.cost_price*100-Math.round(i.cost_price*100))>0.000001))return review("ERP_TWO_DECIMAL_PRECISION");
  onStep("preview_meta_labels");
  const labelRows=await graph.readLabels(event.psid);
  // Store only a compact preview, not the conversation or full phone numbers.
- const result={previewOnly:true,conversationId:history.conversationId,customerNameAvailable:Boolean(history.customerName),phoneCount:phones.length,phoneSuffixes:phones.map(n=>n.slice(-4)),city:contact.city,area:contact.area,store:stores[0].name,items:event.classification.items,plan,makeOrderPresent:labelRows.some(l=>l.page_label_name==="make order"),...(contactSource?{contactSource}:{})};
+ const result={previewOnly:true,conversationId:history.conversationId,customerNameAvailable:Boolean(history.customerName),phoneCount:phones.length,phoneSuffixes:phones.map(n=>n.slice(-4)),city:contact.city,area:contact.area,store:stores[0].name,items:classification.items,plan,makeOrderPresent:labelRows.some(l=>l.page_label_name==="make order"),...(contactSource?{contactSource}:{})};
  const order=includeOrder?{
   customerName:history.customerName,phone:contact.phone,phone2:contact.phone2,
   cityId:contact.cityId,areaId:contact.areaId,city:contact.city,area:contact.area,storeId,plan

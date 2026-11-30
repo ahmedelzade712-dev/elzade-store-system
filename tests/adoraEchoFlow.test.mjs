@@ -163,7 +163,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
           { id: "sale", created_time: sent, from: { id: pageId }, message: text },
           { id: "current", created_time: "2026-11-29T10:12:00Z", from: { id: psid }, message: "0912345678 " + address },
           ...(conflictingCity ? [{ id: "earlier-address", created_time: "2026-11-29T10:11:00Z", from: { id: psid }, message: "مصراتة" }] : []),
-          { id: "previous-sale", created_time: "2026-11-20T10:15:00Z", from: { id: pageId }, message: candidateText },
+          { id: "previous-sale", created_time: "2026-11-20T10:15:00Z", from: { id: pageId }, message: "الاجمالي 115 د بتوصيل غدوا توصلك\nD01/m" },
           { id: "old", created_time: "2026-11-20T10:12:00Z", from: { id: psid }, message: "0944444444 مصراتة" },
         ] });
       }
@@ -342,27 +342,30 @@ test("a complete latest address resolves preview only while order creation still
   assert.equal(live.orderCalls(), 0);
 });
 
-test("a confirmed private Tripoli address authorizes only its exact MID and only matching contact", async () => {
-  const approvedContact = { mid: "sale", city: "طرابلس (خاصة)", area: "الفرناج", phone: "0912345678" };
+test("private-only operation creates private Tripoli orders and blocks Mayar before creation", async () => {
   const sendMayar = () => assert.fail("the pilot must not ship");
-  const approved = workerFixture({ conflictingCity: true });
-  await processNextEcho({ ...approved, pageId, psid, createOrders: true, approvedContact, sendMayar });
+  const approved = workerFixture();
+  await processNextEcho({ ...approved, pageId, psid, createOrders: true, privateTripoliOnly: true, sendMayar });
   assert.equal(approved.event.state, "completed");
   assert.equal(approved.orderCalls(), 1);
 
-  const unrelated = workerFixture({ conflictingCity: true });
-  await processNextEcho({
-    ...unrelated, pageId, psid, createOrders: true, approvedContact: { ...approvedContact, mid: "another-mid" }, sendMayar,
-  });
-  assert.equal(unrelated.event.state, "dry_run_ready");
-  assert.equal(unrelated.orderCalls(), 0);
+  for (const existingOrder of [false, true]) {
+    const mayar = workerFixture({ mayar: true, existingOrder });
+    await processNextEcho({ ...mayar, pageId, psid, createOrders: true, privateTripoliOnly: true, sendMayar });
+    assert.equal(mayar.event.state, "review");
+    assert.equal(mayar.event.reason, "MAYAR_PILOT_NOT_ENABLED");
+    assert.equal(mayar.orderCalls(), 0);
+  }
+});
 
-  const mismatch = workerFixture({ conflictingCity: true });
-  await processNextEcho({
-    ...mismatch, pageId, psid, createOrders: true, approvedContact: { ...approvedContact, phone: "0912345670" }, sendMayar,
-  });
-  assert.equal(mismatch.event.reason, "PILOT_APPROVED_CONTACT_MISMATCH");
-  assert.equal(mismatch.orderCalls(), 0);
+test("recovery upgrades a legacy classification from the original Meta MID before creating", async () => {
+  const fixture = workerFixture();
+  fixture.event.classification = { kind: "review", reason: "AMBIGUOUS_SALE_FORMAT" };
+  await processNextEcho({ ...fixture, pageId, psid, createOrders: true, privateTripoliOnly: true });
+  assert.equal(fixture.event.state, "completed");
+  assert.equal(fixture.event.mid, "sale");
+  assert.equal(fixture.event.classification.total, 195);
+  assert.equal(fixture.orderCalls(), 1);
 });
 
 test("a failed old-label removal resumes without creating the order or sending the shipment again", async () => {
