@@ -6,6 +6,7 @@ import { bindLocationDictionary, extractContact, normalizeArabic } from "../supa
 
 const psid = "fixture";
 const phone = "0912345678";
+const alternateDeliveryCities = ["طرابلس", "طرابلس صباحا", "المعيار سبيد"];
 const cities = Object.keys(dictionary.city_aliases).map((name, i) => ({
   id: "c" + i, name, is_active: true, mayar_zone_id: i || null,
 }));
@@ -15,6 +16,11 @@ const areas = dictionary.areas.map((entry, i) => ({
   name: entry.area_erp, is_active: true, mayar_subzone_id: i + 1,
 }));
 areas.push({ id: "external-area", city_id: "external", name: "الرجمة", is_active: true, mayar_subzone_id: 999 });
+for (const [i, name] of alternateDeliveryCities.entries()) {
+  const city_id = "alternative-" + i;
+  cities.push({ id: city_id, name, is_active: true, mayar_zone_id: 50 + i });
+  areas.push({ id: city_id + "-tajoura", city_id, name: "تاجوراء", is_active: true, mayar_subzone_id: 700 + i });
+}
 
 function contact(messages, catalog) {
   return extractContact({ psid, ...catalog, messages: messages.map(message => ({ from: { id: psid }, message })) });
@@ -76,6 +82,8 @@ test("every reviewed city alias resolves to its official ERP city name", () => {
 test("Tajoura aliases infer private Tripoli, conflicting cities and generic prose are held", () => {
   const catalog = { cities, areas };
   assert.equal(contact(["تاجورا", phone], catalog).area, "تاجوراء");
+  assert.equal(contact(["تاجوراء", phone], catalog).city, "طرابلس (خاصة)");
+  assert.equal(contact(["المدينة طرابلس المنطقة تاجوراء", phone], catalog).city, "طرابلس (خاصة)");
   assert.equal(contact(["تاجورا رقم الهاتف " + phone], catalog).area, "تاجوراء");
   assert.equal(contact(["بنغازي تاجورا", phone], catalog).reason, "AMBIGUOUS_CITY");
   assert.equal(contact(["النادي الرياضي في الطريق رائع", phone], catalog).reason, "MISSING_CITY");
@@ -88,6 +96,9 @@ test("same-city and external aliases never guess between different destinations"
   assert.equal(contact(["المدينة بنغازي المنطقة طلحية", phone], catalog).reason, "AMBIGUOUS_AREA");
   assert.equal(contact(["الرجمة", phone], catalog).reason, "AMBIGUOUS_CITY");
   assert.equal(contact(["المدينة بنغازي المنطقة الرجمة", phone], catalog).city, "بنغازي .");
+  for (const alias of ["الرويسات", "طريق المطار"]) {
+    assert.equal(contact([alias, phone], catalog).reason, "AMBIGUOUS_CITY", alias);
+  }
 });
 
 test("a missing or duplicate exact ERP pair blocks the approved alias", () => {
@@ -108,6 +119,21 @@ test("an unreviewed new official area cannot be used in one of the dictionary ci
 if (process.env.ADORA_LOCATION_ERP_AUDIT) {
   test("all approved aliases against every currently active ERP destination", () => {
     const catalog = JSON.parse(readFileSync(process.env.ADORA_LOCATION_ERP_AUDIT, "utf8"));
+    const tripoli = dictionary.areas.filter(area => area.city_erp === "طرابلس (خاصة)");
+    assert.equal(tripoli.length, 92);
+    const bound = bindLocationDictionary(catalog.cities, catalog.areas);
+    for (const name of alternateDeliveryCities) {
+      const city = catalog.cities.find(row => row.name === name);
+      assert.ok(city, name);
+      assert.ok(catalog.areas.some(area => area.city_id === city.id && area.name === "تاجوراء"), name);
+      assert.equal(bound.citiesById.has(city.id), false, name);
+      assert.equal(bound.active.some(area => area.city_id === city.id), false, name);
+    }
+    assert.equal(contact(["تاجوراء", phone], catalog).city, "طرابلس (خاصة)");
+    for (const alias of ["الرويسات", "طريق المطار"]) {
+      assert.equal(contact([alias, phone], catalog).reason, "AMBIGUOUS_CITY", alias);
+    }
+    console.log("Private Tripoli coverage", { areas: tripoli.length, aliases: tripoli.reduce((total, area) => total + area.proposed_aliases.length, 0) });
     console.log("Live ERP location audit", audit(catalog));
   });
 }

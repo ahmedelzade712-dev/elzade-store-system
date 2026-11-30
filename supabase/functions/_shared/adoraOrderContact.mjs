@@ -6,11 +6,12 @@ export function normalizeArabic(s){
 }
 
 const privateCity = "طرابلس (خاصة)";
+const excludedDeliveryCities = new Set(["طرابلس", "طرابلس صباحا", "المعيار سبيد"]);
 const cityNeedsArea = new Set([privateCity, "مصراتة .", "بنغازي ."]);
 const phonePattern = /(?:^|[^\d])((?:00218|\+?218|0)9\d{8})(?!\d)/g;
 
 export function bindLocationDictionary(cities,areas,dictionary=locationDictionary){
- const citiesById=new Map(cities.filter(city=>city.is_active===true).map(city=>[city.id,city]));
+ const citiesById=new Map(cities.filter(city=>city.is_active===true&&!excludedDeliveryCities.has(city.name)).map(city=>[city.id,city]));
  const active=areas.filter(area=>area.is_active===true&&citiesById.has(area.city_id));
  const keys=new Map();
  const index=(alias)=>{
