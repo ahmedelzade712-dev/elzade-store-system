@@ -11,6 +11,7 @@ const cities = Object.keys(dictionary.city_aliases).map((name, i) => ({
   id: "c" + i, name, is_active: true, mayar_zone_id: i || null,
 }));
 cities.push({ id: "external", name: "الرجمة .", is_active: true, mayar_zone_id: 99 });
+cities.push({ id: "carrier-zahra", name: "الظهرة", is_active: true, mayar_zone_id: 9 });
 const areas = dictionary.areas.map((entry, i) => ({
   id: "a" + i, city_id: cities.find(c => c.name === entry.city_erp).id,
   name: entry.area_erp, is_active: true, mayar_subzone_id: i + 1,
@@ -101,6 +102,35 @@ test("same-city and external aliases never guess between different destinations"
   }
 });
 
+function assertNaturalAddresses(catalog) {
+  for (const [messages, area] of [
+    [["مكاني الظهرة", phone], "الظهرة"],
+    [["الظهره لو سمحتي", phone], "الظهرة"],
+    [["اني في بوسليم", phone], "أبو سليم"],
+    [["تاجورا", phone], "تاجوراء"],
+    [["طرابلس", "الظهرة", phone], "الظهرة"],
+    [["الهضبة الشرقية", phone], "الهضبة الشرقية"],
+    [["التوصيل في مشروع الهضبة لو سمحتي", phone], "مشروع الهضبة"],
+  ]) {
+    const result = contact(messages, catalog);
+    assert.equal(result.city, "طرابلس (خاصة)", messages[0]);
+    assert.equal(result.area, area, messages[0]);
+    assert.equal(result.phone, phone, messages[0]);
+  }
+  for (const name of ["رياضية", "11 يونيو"]) {
+    assert.equal(contact([name, phone], catalog).reason, "AREA_REQUIRES_EXPLICIT_CITY", name);
+  }
+  for (const name of ["طريق المطار", "الرويسات"]) {
+    assert.equal(contact([name, phone], catalog).reason, "AMBIGUOUS_CITY", name);
+  }
+  assert.equal(contact(["الظهرتان", phone], catalog).reason, "MISSING_CITY");
+  assert.equal(contact(["طرابلس الظهرة", "وفي بالي تاجورا", phone], catalog).reason, "AMBIGUOUS_AREA");
+}
+
+test("natural wording and independent messages preserve location and ambiguity rules", () => {
+  assertNaturalAddresses({ cities, areas });
+});
+
 test("a missing or duplicate exact ERP pair blocks the approved alias", () => {
   const canonical = areas.find(area => area.name === "تاجوراء");
   for (const invalid of [areas.filter(area => area !== canonical), [...areas, { ...canonical, id: "duplicate" }]]) {
@@ -119,6 +149,7 @@ test("an unreviewed new official area cannot be used in one of the dictionary ci
 if (process.env.ADORA_LOCATION_ERP_AUDIT) {
   test("all approved aliases against every currently active ERP destination", () => {
     const catalog = JSON.parse(readFileSync(process.env.ADORA_LOCATION_ERP_AUDIT, "utf8"));
+    assertNaturalAddresses(catalog);
     const tripoli = dictionary.areas.filter(area => area.city_erp === "طرابلس (خاصة)");
     assert.equal(tripoli.length, 92);
     const bound = bindLocationDictionary(catalog.cities, catalog.areas);

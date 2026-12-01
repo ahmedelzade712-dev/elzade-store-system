@@ -69,8 +69,7 @@ export function bindLocationDictionary(cities,areas,dictionary=locationDictionar
 }
 
 function addressMatches(text,byFirstWord){
- const withPhone=normalizeArabic(text);
- const normalized=withPhone.replace(phonePattern," ").trim();
+ const normalized=normalizeArabic(text);
  if(!normalized)return [];
  const words=normalized.split(/\s+/);
  const matches=[];
@@ -83,14 +82,8 @@ function addressMatches(text,byFirstWord){
    });
   }
  }
- const longest=matches.filter(match=>!matches.some(other=>other!==match&&other.start<=match.start&&
+ return matches.filter(match=>!matches.some(other=>other!==match&&other.start<=match.start&&
   other.end>=match.end&&(other.start<match.start||other.end>match.end)));
- const addressCue=/(?:^|\s)(?:العنوان|عنواني|المدينه|مدينه|المنطقه|منطقه|موقعي|الموقع|ساكن|ساكنه|نسكن)(?=\s|$)/u;
- const startsWithOrigin=/^(?:(?:انا|اني|احنا)\s+)?من\s/u.test(normalized);
- const entirelyLocation=words.every((_,i)=>longest.some(match=>match.start<=i&&match.end>i));
- const addressWithPhone=normalized!==withPhone&&longest.some(({record})=>
-  [...record.areas.values()].some(entry=>!entry.needsCity));
- return entirelyLocation||startsWithOrigin||addressCue.test(normalized)||addressWithPhone?longest:[];
 }
 export function currentSaleMessages({messages,mid,psid,pageId,sentAt,previousSaleAt=null,historyComplete=false}){
  if(!Array.isArray(messages)||!mid||!psid||!pageId||psid===pageId)return {kind:"review",reason:"INVALID_HISTORY"};
@@ -128,9 +121,17 @@ export function extractContact({messages,psid,cities,areas,dictionary=locationDi
    hits.some(other=>other.record.key!==hit.record.key&&[...other.record.areas.values()].some(({area})=>hit.record.cities.has(area.city_id)))))));
  const explicit=new Set(cityHits.flatMap(({record})=>[...record.cities.keys()]));
  if(explicit.size>1)return reviewCity(explicit);
- const possible=new Set(hits.flatMap(({record,role})=>[
-  ...(role==="area"?[]:record.cities.keys()),...(role==="city"?[]:[...record.areas.values()].map(({area})=>area.city_id)),
- ]));
+ const possible=new Set(hits.flatMap(({record,role})=>{
+  const areas=[...record.areas.values()];
+  // A single approved private Tripoli area takes precedence over a same-word city
+  // when the message does not explicitly identify that word as a city.
+  const privateArea=areas.length===1&&catalog.approvedAreaIds.has(areas[0].area.id)&&
+   catalog.citiesById.get(areas[0].area.city_id).name===privateCity;
+  return [
+   ...(role==="area"||(role===null&&privateArea)?[]:record.cities.keys()),
+   ...(role==="city"?[]:areas.map(({area})=>area.city_id)),
+  ];
+ }));
  if(!explicit.size&&possible.size!==1)return reviewCity(possible);
  const city=catalog.citiesById.get([...(explicit.size?explicit:possible)][0]);
  for(const {record,role} of hits){
