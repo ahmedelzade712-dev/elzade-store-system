@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import dictionary from "../adora_location_dictionary_v2.json" with { type: "json" };
-import { bindLocationDictionary, extractContact, normalizeArabic } from "../supabase/functions/_shared/adoraOrderContact.mjs";
+import { bindLocationDictionary, extractContact, normalizeLocationKey } from "../supabase/functions/_shared/adoraOrderContact.mjs";
 
 const psid = "fixture";
 const phone = "0912345678";
@@ -30,18 +30,24 @@ function contact(messages, catalog) {
 function audit(catalog) {
   const bound = bindLocationDictionary(catalog.cities, catalog.areas);
   assert.deepEqual(bound.invalid, []);
-  const statistics = { aliases: 0, contextMatches: 0, reviewedAmbiguous: 0, reviewedUnavailable: 0, externalCollisions: 0 };
+  const statistics = { aliases: 0, spellings: 0, contextMatches: 0, reviewedAmbiguous: 0, reviewedUnavailable: 0, externalCollisions: 0 };
   for (const entry of dictionary.areas) {
     const city = catalog.cities.find(c => c.name === entry.city_erp);
     const area = catalog.areas.find(a => a.name === entry.area_erp && a.city_id === city.id);
     for (const alias of entry.proposed_aliases) {
       statistics.aliases++;
-      const key = bound.keys.get(normalizeArabic(alias));
+      const key = bound.keys.get(normalizeLocationKey(alias));
       const description = entry.city_erp + " / " + entry.area_erp + " / " + alias;
-      assert.equal(key.areas.get(area.id).needsCity, entry.review_required_without_city, description);
-      const sameCity = [...key.areas.values()].filter(({ area }) => area.city_id === city.id);
+      assert.equal(key.areas.get(area.id), area, description);
+      const sameCity = [...key.areas.values()].filter(area => area.city_id === city.id);
       const result = contact(["المدينة " + city.name + " المنطقة " + alias + " " + phone], catalog);
-      if ([...key.areas.values()].some(({ area }) => area.city_id !== city.id)) {
+      const variants = new Set([key.key, key.key.replace(/(^| )(?=\p{L})/gu, "$1ال"), key.key.replace(/ه(?= |$)/gu, "ة")]);
+      for (const variant of variants) {
+        const alternate = contact(["المدينة " + city.name + " المنطقة " + variant + " " + phone], catalog);
+        assert.equal(alternate.areaId ?? alternate.reason, result.areaId ?? result.reason, description + " / " + variant);
+        statistics.spellings++;
+      }
+      if ([...key.areas.values()].some(area => area.city_id !== city.id)) {
         statistics.externalCollisions++;
         assert.equal(contact([alias + " " + phone], catalog).kind, "review", description);
       }
@@ -56,8 +62,9 @@ function audit(catalog) {
         assert.equal(result.areaId, area.id, description);
         assert.equal(result.cityId, city.id, description);
       }
-      if (entry.review_required_without_city) {
-        assert.equal(contact([alias + " " + phone], catalog).kind, "review", description);
+      if (key.areas.size === 1 && (key.cities.size === 0 || key.cities.has(city.id) || city.name === "طرابلس (خاصة)") &&
+          (city.name === "طرابلس (خاصة)" || area.mayar_subzone_id != null)) {
+        assert.equal(contact([alias + " " + phone], catalog).areaId, area.id, description);
       }
     }
   }
@@ -65,7 +72,7 @@ function audit(catalog) {
   return statistics;
 }
 
-test("all 211 dictionary rows and 448 aliases bind to exact ERP pairs and honor review flags", () => {
+test("all 211 dictionary rows and 448 aliases bind to exact ERP pairs and preserve actual conflicts", () => {
   assert.equal(dictionary.areas.length, 211);
   audit({ cities, areas });
 });
@@ -88,7 +95,7 @@ test("Tajoura aliases infer private Tripoli, conflicting cities and generic pros
   assert.equal(contact(["تاجورا رقم الهاتف " + phone], catalog).area, "تاجوراء");
   assert.equal(contact(["بنغازي تاجورا", phone], catalog).reason, "AMBIGUOUS_CITY");
   assert.equal(contact(["النادي الرياضي في الطريق رائع", phone], catalog).reason, "MISSING_CITY");
-  assert.equal(contact(["شارع طرابلس", phone], catalog).reason, "AREA_REQUIRES_EXPLICIT_CITY");
+  assert.equal(contact(["شارع طرابلس", phone], catalog).city, "مصراتة .");
   assert.equal(contact(["مصراتة شارع طرابلس", phone], catalog).city, "مصراتة .");
 });
 
@@ -117,10 +124,14 @@ function assertNaturalAddresses(catalog) {
     assert.equal(result.area, area, messages[0]);
     assert.equal(result.phone, phone, messages[0]);
   }
-  for (const name of ["رياضية", "11 يونيو"]) {
-    assert.equal(contact([name, phone], catalog).reason, "AREA_REQUIRES_EXPLICIT_CITY", name);
+  for (const name of ["الرياضية", "الرياضيه", "رياضية", "رياضيه"]) {
+    assert.equal(contact([name, phone], catalog).area, "الرياضية", name);
   }
-  for (const name of ["طريق المطار", "الرويسات"]) {
+  assert.equal(contact(["11 يونيو", phone], catalog).area, "11يوليو");
+  for (const name of ["الظهرة", "الظهره", "ظهرة", "ظهره"]) {
+    assert.equal(contact([name, phone], catalog).area, "الظهرة", name);
+  }
+  for (const name of ["طريق المطار", "الرويسات", "رويسات"]) {
     assert.equal(contact([name, phone], catalog).reason, "AMBIGUOUS_CITY", name);
   }
   assert.equal(contact(["الظهرتان", phone], catalog).reason, "MISSING_CITY");

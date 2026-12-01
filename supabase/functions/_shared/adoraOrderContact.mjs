@@ -5,6 +5,10 @@ export function normalizeArabic(s){
  return String(s??"").normalize("NFKC").replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[أإآٱ]/g,"ا").replace(/[ىي]/g,"ي").replace(/ة/g,"ه").replace(/ـ|[\u064b-\u065f]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
 
+export function normalizeLocationKey(value){
+ return normalizeArabic(value).replace(/(^| )ال(?=\p{L}+)/gu,"$1");
+}
+
 const privateCity = "طرابلس (خاصة)";
 const excludedDeliveryCities = new Set(["طرابلس", "طرابلس صباحا", "المعيار سبيد"]);
 const cityNeedsArea = new Set([privateCity, "مصراتة .", "بنغازي ."]);
@@ -15,7 +19,7 @@ export function bindLocationDictionary(cities,areas,dictionary=locationDictionar
  const active=areas.filter(area=>area.is_active===true&&citiesById.has(area.city_id));
  const keys=new Map();
  const index=(alias)=>{
-  const key=normalizeArabic(alias);
+  const key=normalizeLocationKey(alias);
   if(!key)return null;
   if(!keys.has(key))keys.set(key,{key,words:key.split(" "),cities:new Map(),areas:new Map(),unbound:false});
   return keys.get(key);
@@ -38,7 +42,7 @@ export function bindLocationDictionary(cities,areas,dictionary=locationDictionar
  }
  for(const area of active){
   const record=index(area.name);
-  if(record)record.areas.set(area.id,{area,needsCity:false});
+  if(record)record.areas.set(area.id,area);
  }
  const invalid=[];
  const approvedAreaIds=new Set();
@@ -50,7 +54,7 @@ export function bindLocationDictionary(cities,areas,dictionary=locationDictionar
    const record=index(alias);
    if(!record)continue;
    if(rows.length!==1)record.unbound=true;
-   for(const area of rows)record.areas.set(area.id,{area,needsCity:entry.review_required_without_city===true});
+   for(const area of rows)record.areas.set(area.id,area);
   }
  }
  // ERP can contain an unlinked duplicate of a linked city under the same normalized name.
@@ -69,7 +73,7 @@ export function bindLocationDictionary(cities,areas,dictionary=locationDictionar
 }
 
 function addressMatches(text,byFirstWord){
- const normalized=normalizeArabic(text);
+ const normalized=normalizeLocationKey(text);
  if(!normalized)return [];
  const words=normalized.split(/\s+/);
  const matches=[];
@@ -77,8 +81,7 @@ function addressMatches(text,byFirstWord){
   for(const record of byFirstWord.get(words[start])??[]){
    if(record.words.every((word,index)=>word===words[start+index]))matches.push({
     record,start,end:start+record.words.length,
-    role:["المدينه","مدينه"].includes(words[start-1])?"city":
-     ["المنطقه","منطقه"].includes(words[start-1])?"area":null,
+    role:words[start-1]==="مدينه"?"city":words[start-1]==="منطقه"?"area":null,
    });
   }
  }
@@ -117,41 +120,35 @@ export function extractContact({messages,psid,cities,areas,dictionary=locationDi
   candidateCities:[...ids].slice(0,10).map(id=>catalog.citiesById.get(id).name)});
  // A city that is also an area may be a neighborhood in the explicitly named city.
  const cityHits=hits.filter(hit=>hit.role==="city"||(hit.role!=="area"&&hit.record.cities.size>0&&
-  (hit.record.areas.size===0||([...hit.record.areas.values()].every(({area})=>hit.record.cities.has(area.city_id))&&
-   hits.some(other=>other.record.key!==hit.record.key&&[...other.record.areas.values()].some(({area})=>hit.record.cities.has(area.city_id)))))));
+  (hit.record.areas.size===0||([...hit.record.areas.values()].every(area=>hit.record.cities.has(area.city_id))&&
+   hits.some(other=>other.record.key!==hit.record.key&&[...other.record.areas.values()].some(area=>hit.record.cities.has(area.city_id)))))));
  const explicit=new Set(cityHits.flatMap(({record})=>[...record.cities.keys()]));
  if(explicit.size>1)return reviewCity(explicit);
  const possible=new Set(hits.flatMap(({record,role})=>{
   const areas=[...record.areas.values()];
   // A single approved private Tripoli area takes precedence over a same-word city
   // when the message does not explicitly identify that word as a city.
-  const privateArea=areas.length===1&&catalog.approvedAreaIds.has(areas[0].area.id)&&
-   catalog.citiesById.get(areas[0].area.city_id).name===privateCity;
+  const privateArea=areas.length===1&&catalog.approvedAreaIds.has(areas[0].id)&&
+   catalog.citiesById.get(areas[0].city_id).name===privateCity;
   return [
    ...(role==="area"||(role===null&&privateArea)?[]:record.cities.keys()),
-   ...(role==="city"?[]:areas.map(({area})=>area.city_id)),
+   ...(role==="city"?[]:areas.map(area=>area.city_id)),
   ];
  }));
  if(!explicit.size&&possible.size!==1)return reviewCity(possible);
  const city=catalog.citiesById.get([...(explicit.size?explicit:possible)][0]);
  for(const {record,role} of hits){
-  const belongs=role!=="city"&&[...record.areas.values()].some(({area})=>area.city_id===city.id);
+  const belongs=role!=="city"&&[...record.areas.values()].some(area=>area.city_id===city.id);
   if(!belongs&&!record.cities.has(city.id)&&(record.areas.size||record.cities.size)){
-   return reviewCity(new Set([city.id,...record.cities.keys(),...[...record.areas.values()].map(({area})=>area.city_id)]));
+   return reviewCity(new Set([city.id,...record.cities.keys(),...[...record.areas.values()].map(area=>area.city_id)]));
   }
  }
  const matched=new Map();
- let requiresCity=false;
  for(const hit of hits){
   if(cityHits.includes(hit))continue;
   const {record}=hit;
-  for(const [id,entry] of record.areas){
-   if(entry.area.city_id!==city.id)continue;
-   if(!explicit.size&&entry.needsCity){requiresCity=true;continue;}
-   matched.set(id,entry.area);
-  }
+  for(const [id,area] of record.areas)if(area.city_id===city.id)matched.set(id,area);
  }
- if(requiresCity)return {kind:"review",reason:"AREA_REQUIRES_EXPLICIT_CITY"};
  const active=catalog.active.filter(area=>area.city_id===city.id&&(city.name===privateCity||area.mayar_subzone_id!=null));
  let area;
  if(cityNeedsArea.has(city.name)){
