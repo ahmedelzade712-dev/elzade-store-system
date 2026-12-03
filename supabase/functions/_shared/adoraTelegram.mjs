@@ -40,10 +40,12 @@ const stages = {
   label_cleanup: "تعذّر تنظيف التسميات بعد انتهاء مهلة 20 يومًا.",
 };
 
-export function formatAdoraTelegramAlert({ reason, stage, sentAt, classification, orderCreated, orderCode }) {
+export function formatAdoraTelegramAlert({ reason, stage, sentAt, classification, orderCreated, orderCode, customerName }) {
   const knownReason = Object.hasOwn(reasons, reason);
   const explanation = knownReason ? reasons[reason] : Object.hasOwn(stages, stage) ? stages[stage] : "حدث خطأ أثناء معالجة طلب Adora.";
   const lines = ["تنبيه Adora", explanation];
+  const displayName = typeof customerName === "string" ? customerName.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 200) : "";
+  lines.push(`اسم الزبونة: ${displayName || "غير متاح"}`);
   if (knownReason) lines.push(`رمز المشكلة: ${reason}`);
 
   const time = Date.parse(sentAt ?? "");
@@ -104,18 +106,24 @@ export async function sendAdoraTelegramMessage({ token, chatId, message, fetchIm
   return { state: "unknown", code: "TELEGRAM_DELIVERY_UNKNOWN" };
 }
 
-export async function drainAdoraTelegramAlert({ db, pageId, psid, token, chatId, fetchImpl = fetch }) {
+export async function drainAdoraTelegramAlert({ db, pageId, psid, token, chatId, fetchImpl = fetch, readCustomerName = null }) {
   if (!token || !chatId) return false;
   const { data, error } = await db.rpc("adora_claim_telegram_alert", { p_page: pageId, p_psid: psid });
   if (error) throw Error("ADORA_TELEGRAM_CLAIM_FAILED");
   const alert = data?.[0];
   if (!alert) return false;
+  let customerName;
+  try {
+    if (readCustomerName) customerName = await readCustomerName({ pageId, psid });
+  } catch {
+    // A name lookup must never prevent the alert.
+  }
 
   const result = await sendAdoraTelegramMessage({
     token, chatId, fetchImpl,
     message: formatAdoraTelegramAlert({
       stage: alert.stage, reason: alert.reason, sentAt: alert.event_sent_at,
-      classification: alert.classification, orderCreated: alert.order_created, orderCode: alert.order_code,
+      classification: alert.classification, orderCreated: alert.order_created, orderCode: alert.order_code, customerName,
     }),
   });
   const now = Date.now();

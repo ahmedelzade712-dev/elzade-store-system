@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { drainAdoraTelegramAlert, formatAdoraTelegramAlert, sendAdoraTelegramMessage } from "../supabase/functions/_shared/adoraTelegram.mjs";
 import { createEchoWebhook } from "../supabase/functions/_shared/adoraOrderWebhook.mjs";
+import { createGraphClient } from "../supabase/functions/_shared/adoraOrderGraph.mjs";
 
 const config = { token: "123:fixture", chatId: "-42", message: "تنبيه تجريبي" };
 
@@ -16,6 +17,8 @@ test("alert shows Libya local time, item details, and whether the ERP order was 
   assert.match(created, /V03.*M.*2/);
   assert.match(created, /الإجمالي: 0/);
   assert.match(created, /A1053/);
+  assert.match(created, /اسم الزبونة: غير متاح/);
+  assert.match(formatAdoraTelegramAlert({ ...event, customerName: "اسم\nتجريبي" }), /اسم الزبونة: اسم تجريبي/);
   assert.doesNotMatch(created, /sensitive/);
   assert.match(formatAdoraTelegramAlert({ ...event, orderCreated: false }), /لم يُنشأ/);
   assert.match(formatAdoraTelegramAlert(event), /غير مؤكدة/);
@@ -114,10 +117,40 @@ test("dispatcher saves throttling on the alert alone, guarded by the original cl
   };
   assert.equal(await drainAdoraTelegramAlert({
     db, pageId: "page", psid: "pilot", ...config,
-    fetchImpl: async () => Response.json({ ok: false, parameters: { retry_after: 99 } }, { status: 429 }),
+    readCustomerName: async (scope) => {
+      assert.deepEqual(scope, { pageId: "page", psid: "pilot" });
+      throw Error("private Meta lookup details");
+    },
+    fetchImpl: async (_url, options) => {
+      assert.match(JSON.parse(options.body).text, /اسم الزبونة: غير متاح/);
+      return Response.json({ ok: false, parameters: { retry_after: 99 } }, { status: 429 });
+    },
   }), true);
   assert.equal(patch.status, "retry");
   assert.equal(patch.due_at, patch.rate_limited_until);
   assert.ok(Date.parse(patch.due_at) - Date.now() > 98000);
   assert.deepEqual(filters.at(-1), ["claim_token", "claim"]);
+});
+
+test("Messenger name comes from the event participant without reading messages", async () => {
+  for (const initialName of ["اسم من القائمة", null]) {
+    const requests = [];
+    const graph = createGraphClient({ token: "fixture", fetchImpl: async (raw) => {
+      const url = new URL(raw);
+      requests.push(url.pathname);
+      if (url.pathname.endsWith("/111/conversations")) {
+        assert.equal(url.searchParams.get("user_id"), "222");
+        return Response.json({ data: [{ id: "thread_1", participants: { data: [
+          { id: "111", name: "Page name" }, { id: "222", name: initialName },
+        ] } }] });
+      }
+      assert.ok(url.pathname.endsWith("/thread_1"));
+      assert.equal(url.searchParams.get("fields"), "participants");
+      return Response.json({ participants: { data: [
+        { id: "333", name: "Other person" }, { id: "222", name: "اسم من المحادثة" },
+      ] } });
+    } });
+    assert.equal(await graph.readCustomerName({ pageId: "111", psid: "222" }), initialName ?? "اسم من المحادثة");
+    assert.equal(requests.length, initialName ? 1 : 2);
+  }
 });

@@ -63,6 +63,7 @@ Deno.serve(createEchoWebhook({
   drainAlerts() {
     return drainAdoraTelegramAlert({
       db, pageId, psid, token: env("TELEGRAM_BOT_TOKEN"), chatId: env("TELEGRAM_CHAT_ID"),
+      readCustomerName: (scope: { pageId: string; psid: string }) => graph().readCustomerName(scope),
     });
   },
   defer(promise: Promise<unknown>) {

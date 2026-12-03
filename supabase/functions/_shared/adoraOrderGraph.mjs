@@ -9,7 +9,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
  const unwrappedToken=trimmedToken.replace(/[\r\n]/g,"");
  // Dashboard pastes can contain hard line wraps inside an otherwise valid bearer value.
  const bearer=/^[A-Za-z0-9._~+/-]+=*$/.test(unwrappedToken)?unwrappedToken:trimmedToken;
- async function request(path,params={},method="GET"){
+ async function request(path,params={},method="GET",requestSignal){
   if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path))throw Error("GRAPH_PATH_INVALID");
   const query=Object.entries(params).filter(([,v])=>v!=null).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(String(v))).join("&");
   const url="https://graph.facebook.com/"+version+"/"+path+((method!=="POST"&&query)?"?"+query:"");
@@ -24,7 +24,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    throw Error(error instanceof TypeError?"GRAPH_AUTH_HEADER_TYPE_ERROR":"GRAPH_AUTH_HEADER_INVALID");
   }
   let signal;
-  try{signal=AbortSignal.timeout(12000);}catch{throw Error("GRAPH_TIMEOUT_SIGNAL_UNAVAILABLE");}
+  try{signal=requestSignal??AbortSignal.timeout(12000);}catch{throw Error("GRAPH_TIMEOUT_SIGNAL_UNAVAILABLE");}
   let res;
   try{
    res=await fetchImpl(url,{method,headers,...(method==="POST"?{body:query}:{}),signal});
@@ -42,10 +42,10 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(!res.ok||j?.error)throw Error("GRAPH_ERROR_"+res.status+"_"+(Number.isInteger(j?.error?.code)?j.error.code:"UNKNOWN"));
   return j;
  }
- async function readPages(path,params,{maxPages=10,stop}={}){
+ async function readPages(path,params,{maxPages=10,stop,signal}={}){
   let after=null;const seen=new Set(),out=[];
   for(let i=0;i<maxPages;i++){
-   const r=await request(path,{...params,after});
+   const r=await request(path,{...params,after},"GET",signal);
    if(!Array.isArray(r?.data))throw Error("GRAPH_DATA_MISSING");
    out.push(...r.data);
    if(stop?.(out)||!r.paging?.next)return {data:out,complete:true};
@@ -55,15 +55,32 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   }
   return {data:out,complete:false};
  }
- async function readConversation({pageId,psid,mid,previousSaleAt=null,onStep=()=>{}}){
-  if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||pageId===psid||!mid)throw Error("INVALID_CONVERSATION_REQUEST");
-  onStep("preview_meta_conversations_lookup");
-  const r=await readPages(pageId+"/conversations",{platform:"messenger",user_id:psid,fields:"id,participants",limit:25},{maxPages:3});
+ async function findConversation(pageId,psid,signal){
+  if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||pageId===psid)throw Error("INVALID_CONVERSATION_REQUEST");
+  const r=await readPages(pageId+"/conversations",{platform:"messenger",user_id:psid,fields:"id,participants",limit:25},{maxPages:3,signal});
   if(!r.complete)throw Error("CONVERSATION_LOOKUP_INCOMPLETE");
   const matches=r.data.filter(x=>Array.isArray(x?.participants?.data)&&x.participants.data.some(p=>p.id===psid)&&x.participants.data.some(p=>p.id===pageId));
   if(matches.length!==1)throw Error("CONVERSATION_NOT_UNIQUE");
-  const thread=matches[0],person=thread.participants.data.find(p=>p.id===psid);
-  if(typeof person?.name!=="string"||!person.name.trim())throw Error("CUSTOMER_NAME_MISSING");
+  return matches[0];
+ }
+ function participantName(thread,psid){
+  const person=thread.participants?.data?.find(p=>p.id===psid);
+  return typeof person?.name==="string"&&person.name.trim()?person.name.trim():null;
+ }
+ async function readCustomerName({pageId,psid}){
+  const signal=AbortSignal.timeout(4000);
+  const thread=await findConversation(pageId,psid,signal);
+  const name=participantName(thread,psid);
+  if(name)return name;
+  const details=await request(thread.id,{fields:"participants"},"GET",signal);
+  return participantName(details,psid);
+ }
+ async function readConversation({pageId,psid,mid,previousSaleAt=null,onStep=()=>{}}){
+  if(!mid)throw Error("INVALID_CONVERSATION_REQUEST");
+  onStep("preview_meta_conversations_lookup");
+  const thread=await findConversation(pageId,psid);
+  const customerName=participantName(thread,psid);
+  if(!customerName)throw Error("CUSTOMER_NAME_MISSING");
   const boundary=previousSaleAt?Date.parse(previousSaleAt):null;
   if(boundary!==null&&!Number.isFinite(boundary))throw Error("INVALID_SALE_BOUNDARY");
   onStep("preview_meta_messages");
@@ -78,7 +95,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   }});
   if(!messages.complete)throw Error("SALE_HISTORY_LIMIT");
   if(!messages.data.some(x=>x.id===mid&&x.from?.id===pageId))throw Error("SALE_MID_NOT_VERIFIED");
-  return {conversationId:thread.id,customerName:person.name.trim(),messages:messages.data,historyComplete:true};
+  return {conversationId:thread.id,customerName,messages:messages.data,historyComplete:true};
  }
  async function readLabels(psid){
   const r=await readPages(psid+"/custom_labels",{fields:"id,page_label_name",limit:100},{maxPages:20});
@@ -137,5 +154,5 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
  async function removeMakeOrderLabel({psid,labelId,beforeRemove}){
   return removeTrackedLabel({psid,labelId,name:"make order",beforeRemove});
  }
- return {request,readConversation,readLabels,ensureOrderLabel,removeOrderLabel,removeMakeOrderLabel};
+ return {request,readConversation,readCustomerName,readLabels,ensureOrderLabel,removeOrderLabel,removeMakeOrderLabel};
 }
