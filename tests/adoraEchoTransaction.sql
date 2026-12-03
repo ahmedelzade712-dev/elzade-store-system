@@ -207,4 +207,5 @@ begin
 end;
 $$;
 \ir adoraEchoPilotReview.sql
+\ir adoraTelegramOutbox.sql
 rollback;

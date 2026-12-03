@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { createGraphClient } from "../_shared/adoraOrderGraph.mjs";
 import { processNextEcho, cleanCompletedEchoLabels } from "../_shared/adoraOrderWorker.mjs";
 import { createEchoWebhook } from "../_shared/adoraOrderWebhook.mjs";
+import { drainAdoraTelegramAlert } from "../_shared/adoraTelegram.mjs";
 
 const env = (name: string) => Deno.env.get(name)?.trim() || "";
 const pageId = "589433480926104";
@@ -58,6 +59,11 @@ Deno.serve(createEchoWebhook({
   },
   async cleanup() {
     if (createOrders) await cleanCompletedEchoLabels({ db, graph: graph(), pageId, psid });
+  },
+  drainAlerts() {
+    return drainAdoraTelegramAlert({
+      db, pageId, psid, token: env("TELEGRAM_BOT_TOKEN"), chatId: env("TELEGRAM_CHAT_ID"),
+    });
   },
   defer(promise: Promise<unknown>) {
     EdgeRuntime.waitUntil(promise);

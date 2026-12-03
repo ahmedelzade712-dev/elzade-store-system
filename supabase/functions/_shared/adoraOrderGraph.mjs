@@ -85,7 +85,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(!r.complete)throw Error("LABEL_LIST_INCOMPLETE");
   return r.data;
  }
- async function ensureOrderLabel({pageId,psid,orderCode,oldLabelId=null}){
+ async function ensureOrderLabel({pageId,psid,orderCode,oldLabelId=null,onStep=()=>{}}){
   if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||!orderCodePattern.test(orderCode))throw Error("INVALID_LABEL_REQUEST");
   const current=await readLabels(psid),attached=current.filter(x=>x.page_label_name===orderCode);
   if(attached.length>1)throw Error("ATTACHED_LABEL_AMBIGUOUS");
@@ -96,11 +96,16 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    const matching=list.data.filter(x=>x.page_label_name===orderCode);
    if(matching.length>1)throw Error("PAGE_LABEL_AMBIGUOUS");
    id=matching[0]?.id;
-   if(!id){const created=await request(pageId+"/custom_labels",{page_label_name:orderCode},"POST");id=created?.id;}
+   if(!id){
+    onStep("label_create");
+    const created=await request(pageId+"/custom_labels",{page_label_name:orderCode},"POST");id=created?.id;
+   }
    if(typeof id!=="string"||!/^\d+$/.test(id))throw Error("LABEL_ID_MISSING");
+   onStep("label_attach");
    const applied=await request(id+"/label",{user:psid},"POST");
    if(applied?.success!==true)throw Error("LABEL_ATTACH_UNCONFIRMED");
   }
+  onStep("label_verify");
   let verified=await readLabels(psid);
   if(!verified.some(x=>x.id===id&&x.page_label_name===orderCode))throw Error("NEW_LABEL_NOT_VERIFIED");
   if(oldLabelId&&oldLabelId!==id&&verified.some(x=>x.id===oldLabelId)){

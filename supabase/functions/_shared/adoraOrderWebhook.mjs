@@ -10,7 +10,7 @@ async function authentic(raw, signature, secret) {
   return crypto.subtle.verify("HMAC", key, bytes, raw);
 }
 
-export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, maintenanceToken, accept, process, cleanup, defer }) {
+export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, maintenanceToken, accept, process, cleanup, defer, drainAlerts = null }) {
   return async (request) => {
     if (request.method === "GET") {
       if (!verifyToken) return new Response("Configuration unavailable", { status: 503 });
@@ -25,6 +25,13 @@ export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, mainte
 
     try {
       if (maintenanceToken && request.headers.get("authorization") === "Bearer " + maintenanceToken) {
+        if (drainAlerts) {
+          try {
+            defer(Promise.resolve().then(drainAlerts).catch(() => console.error("ADORA_TELEGRAM_DRAIN_FAILED")));
+          } catch {
+            console.error("ADORA_TELEGRAM_SCHEDULING_FAILED");
+          }
+        }
         // Work only from the durable inbox. Bound a single invocation.
         for (let count = 0; count < 3; count++) {
           if (!await process()) break;

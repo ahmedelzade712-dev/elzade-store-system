@@ -120,7 +120,9 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
           await finish("review", "LABEL_CODE_CHANGED", stage);
           return true;
         }
-        const verified = await graphClient.ensureOrderLabel({ pageId, psid, orderCode: labelCode });
+        const verified = await graphClient.ensureOrderLabel({
+          pageId, psid, orderCode: labelCode, onStep: (step) => { stage = step; },
+        });
         labelId = verified.labelId;
         await save({ label_id: labelId, label_code: labelCode, make_order_label_id: verified.makeOrderLabelId });
       } else if (!(await graphClient.readLabels(psid)).some((label) => label.id === labelId && label.page_label_name === labelCode)) {
