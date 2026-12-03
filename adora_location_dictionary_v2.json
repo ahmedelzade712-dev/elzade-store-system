@@ -2955,10 +2955,355 @@
       ],
       "review_required_without_city": false,
       "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "السكت",
+      "proposed_aliases": [
+        "السكت"
+      ],
+      "normalized_keys": [
+        "سكت"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الكراريم",
+      "proposed_aliases": [
+        "الكراريم"
+      ],
+      "normalized_keys": [
+        "كراريم"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الحامية",
+      "proposed_aliases": [
+        "الحامية"
+      ],
+      "normalized_keys": [
+        "حاميه"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الرعيضات",
+      "proposed_aliases": [
+        "الرعيضات"
+      ],
+      "normalized_keys": [
+        "رعيضات"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "السكيرات",
+      "proposed_aliases": [
+        "السكيرات"
+      ],
+      "normalized_keys": [
+        "سكيرات"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "قرارة",
+      "proposed_aliases": [
+        "قرارة"
+      ],
+      "normalized_keys": [
+        "قراره"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "قوشي",
+      "proposed_aliases": [
+        "قوشي"
+      ],
+      "normalized_keys": [
+        "قوشي"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الدائري الرابع",
+      "proposed_aliases": [
+        "الدائري الرابع"
+      ],
+      "normalized_keys": [
+        "دائري رابع"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "عباد",
+      "proposed_aliases": [
+        "عباد"
+      ],
+      "normalized_keys": [
+        "عباد"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الجزيرة",
+      "proposed_aliases": [
+        "الجزيرة"
+      ],
+      "normalized_keys": [
+        "جزيره"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع سناء",
+      "proposed_aliases": [
+        "شارع سناء"
+      ],
+      "normalized_keys": [
+        "شارع سناء"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "فريفر",
+      "proposed_aliases": [
+        "فريفر"
+      ],
+      "normalized_keys": [
+        "فريفر"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الشراكسة",
+      "proposed_aliases": [
+        "الشراكسة"
+      ],
+      "normalized_keys": [
+        "شراكسه"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "طريق 8",
+      "proposed_aliases": [
+        "طريق 8"
+      ],
+      "normalized_keys": [
+        "طريق 8"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الخروبة",
+      "proposed_aliases": [
+        "الخروبة"
+      ],
+      "normalized_keys": [
+        "خروبه"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع الماعين",
+      "proposed_aliases": [
+        "شارع الماعين"
+      ],
+      "normalized_keys": [
+        "شارع ماعين"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "مصنع الحديد والصلب",
+      "proposed_aliases": [
+        "مصنع الحديد والصلب"
+      ],
+      "normalized_keys": [
+        "مصنع حديد والصلب"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع البيره",
+      "proposed_aliases": [
+        "شارع البيره"
+      ],
+      "normalized_keys": [
+        "شارع بيره"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "جزيرة باب الشرق",
+      "proposed_aliases": [
+        "جزيرة باب الشرق"
+      ],
+      "normalized_keys": [
+        "جزيره باب شرق"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "جزيرة الطانبور",
+      "proposed_aliases": [
+        "جزيرة الطانبور"
+      ],
+      "normalized_keys": [
+        "جزيره طانبور"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "شارع الادوية",
+      "proposed_aliases": [
+        "شارع الادوية"
+      ],
+      "normalized_keys": [
+        "شارع ادويه"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الصوالح",
+      "proposed_aliases": [
+        "الصوالح"
+      ],
+      "normalized_keys": [
+        "صوالح"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "المدينة الرياضية",
+      "proposed_aliases": [
+        "المدينة الرياضية"
+      ],
+      "normalized_keys": [
+        "مدينه رياضيه"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "نادي السويحلي",
+      "proposed_aliases": [
+        "نادي السويحلي"
+      ],
+      "normalized_keys": [
+        "نادي سويحلي"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "البحاري",
+      "proposed_aliases": [
+        "البحاري"
+      ],
+      "normalized_keys": [
+        "بحاري"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "راس التوتة",
+      "proposed_aliases": [
+        "راس التوتة"
+      ],
+      "normalized_keys": [
+        "راس توته"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الفراطسة",
+      "proposed_aliases": [
+        "الفراطسة"
+      ],
+      "normalized_keys": [
+        "فراطسه"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "الجامع العالي",
+      "proposed_aliases": [
+        "الجامع العالي"
+      ],
+      "normalized_keys": [
+        "جامع عالي"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "شارع جمال",
+      "proposed_aliases": [
+        "شارع جمال"
+      ],
+      "normalized_keys": [
+        "شارع جمال"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "بنغازي .",
+      "area_erp": "طريق المطار",
+      "proposed_aliases": [
+        "طريق المطار"
+      ],
+      "normalized_keys": [
+        "طريق مطار"
+      ],
+      "status": "user_reviewed_pending_validation"
+    },
+    {
+      "city_erp": "مصراتة .",
+      "area_erp": "قصر احمد",
+      "proposed_aliases": [
+        "قصر احمد"
+      ],
+      "normalized_keys": [
+        "قصر احمد"
+      ],
+      "status": "user_reviewed_pending_validation"
     }
   ],
   "internal_normalized_collisions": {
     "طريق المطار": [
+      [
+        "بنغازي .",
+        "طريق المطار"
+      ],
       [
         "طرابلس (خاصة)",
         "طريق المطار"

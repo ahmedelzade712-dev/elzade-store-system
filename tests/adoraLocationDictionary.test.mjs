@@ -68,12 +68,12 @@ function audit(catalog) {
       }
     }
   }
-  assert.equal(statistics.aliases, 448);
+  assert.equal(statistics.aliases, 479);
   return statistics;
 }
 
-test("all 211 dictionary rows and 448 aliases bind to exact ERP pairs and preserve actual conflicts", () => {
-  assert.equal(dictionary.areas.length, 211);
+test("all 242 dictionary rows and 479 aliases bind to exact ERP pairs and preserve actual conflicts", () => {
+  assert.equal(dictionary.areas.length, 242);
   audit({ cities, areas });
 });
 
@@ -172,6 +172,15 @@ if (process.env.ADORA_LOCATION_ERP_AUDIT) {
       assert.equal(bound.active.some(area => area.city_id === city.id), false, name);
     }
     assert.equal(contact(["تاجوراء", phone], catalog).city, "طرابلس (خاصة)");
+    for (const [city, name, subzone] of [
+      ["مصراتة .", "قصر احمد", 1113],
+      ["بنغازي .", "شارع جمال", 118],
+      ["بنغازي .", "طريق المطار", 1028],
+    ]) {
+      const match = contact(["المدينة " + city + " المنطقة " + name, phone], catalog);
+      assert.equal(match.city, city);
+      assert.equal(catalog.areas.find(area => area.id === match.areaId)?.mayar_subzone_id, subzone);
+    }
     for (const alias of ["الرويسات", "طريق المطار"]) {
       assert.equal(contact([alias, phone], catalog).reason, "AMBIGUOUS_CITY", alias);
     }
