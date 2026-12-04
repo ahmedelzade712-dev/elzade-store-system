@@ -125,12 +125,13 @@ begin
         else x.sale_price <> v.sale_price end
     ) then raise exception 'SELECTION_AMOUNT_NOT_CONFIRMED'; end if;
     product_total := total - fee;
-    -- ERP's selection estimate uses the cheapest intended number of pieces.
+    -- Match calculateSelectionTotal by counting pieces in cart order.
     select sum(x.cost_price * least(x.quantity, greatest(intended - x.prior_pieces, 0))) into cost_total
     from (
-      select i.*, coalesce(sum(i.quantity) over (order by i.cost_price, i.variant_id
+      select i.*, coalesce(sum(i.quantity) over (order by i.cart_position
         rows between unbounded preceding and 1 preceding), 0) as prior_pieces
-      from jsonb_to_recordset(cart) i(variant_id uuid, quantity integer, cost_price numeric)
+      from rows from (jsonb_to_recordset(cart) as (quantity integer, cost_price numeric))
+        with ordinality as i(quantity, cost_price, cart_position)
     ) x;
     bank := 0;
   else
@@ -169,7 +170,7 @@ begin
     case when private then 0 else bank end, not private and bank > 0, false, p_actor, true, event.sent_at,
     selection, case when selection then 'open' else null end,
     case when selection then now() + interval '10 hours' else null end,
-    case when selection then '[??? ??????] ????? ??????? ?????: ' || intended else null end
+    case when selection then '[طلب اختيار] العدد المتوقع شراؤه: ' || intended else null end
   ) returning id into created_order_id;
 
   for item in select * from jsonb_to_recordset(cart)

@@ -238,11 +238,14 @@ begin
   select claim_token into strict claim from adora_claim_echo('1','selection-user');
   doc := jsonb_set(pg_temp.order_document(true,85,20,0,1),'{plan,cart,1}',
     '{"variant_id":"00000000-0000-0000-0000-000000000010","quantity":1,"sale_price":85,"cost_price":65}');
+  -- ERP counts the first option even when a later option costs less.
+  doc := jsonb_set(doc, '{plan,cart}', jsonb_build_array(doc#>'{plan,cart,1}', doc#>'{plan,cart,0}'));
   doc := jsonb_set(doc,'{plan,selectionIntendedQuantity}','1');
   selection_id := adora_create_echo_order('1','selection-sale',claim,actor,doc);
   update adora_order_echo_inbox set state='completed', claim_token=null where mid='selection-sale';
   if not exists (select 1 from orders where id=selection_id and is_trial_order and trial_status='open'
-    and trial_due_at is not null and notes like '%: 1' and total_amount=85 and total_cost=50 and shipping_fee=20)
+    and trial_due_at is not null and notes='[طلب اختيار] العدد المتوقع شراؤه: 1'
+    and total_amount=85 and total_cost=65 and shipping_fee=20)
     or (select count(*) from order_items where order_id=selection_id and is_trial_item
       and trial_group_key like '%-black' and not trial_kept and unit_price=85) <> 2
     or (select stock_quantity from product_variants where size='XL') <> before_xl-1
