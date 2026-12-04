@@ -129,6 +129,8 @@ function fakeDb(tables, rpc) {
         not(key, operation, value) { assert.equal(operation, "is"); filters.push((row) => (row[key] ?? null) !== value); return query; },
         lt(key, value) { filters.push((row) => row[key] < value); return query; },
         gt(key, value) { filters.push((row) => row[key] > value); return query; },
+        gte(key, value) { filters.push((row) => row[key] >= value); return query; },
+        neq(key, value) { filters.push((row) => (key === "classification->>kind" ? row.classification?.kind : row[key]) !== value); return query; },
         limit(value) { cap = value; return query; },
         order() { return query; },
         single() { single = true; return query; },
@@ -143,7 +145,7 @@ function fakeDb(tables, rpc) {
   };
 }
 
-function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [], conflictingCity = false } = {}) {
+function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [], conflictingCity = false, secondPhone = false } = {}) {
   const calls = [];
   const labels = [{ id: "12", page_label_name: "make order" }, ...attached];
   const pageLabels = [{ id: "14", page_label_name: "A1013" }, { id: "15", page_label_name: "765432" }];
@@ -161,6 +163,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
       if (path === "thread_1/messages") {
         return Response.json({ data: [
           { id: "sale", created_time: sent, from: { id: pageId }, message: text },
+          ...(secondPhone ? [{ id: "second-phone", created_time: "2026-11-29T10:12:30Z", from: { id: psid }, message: "0923456789" }] : []),
           { id: "current", created_time: "2026-11-29T10:12:00Z", from: { id: psid }, message: "0912345678 " + address },
           ...(conflictingCity ? [{ id: "earlier-address", created_time: "2026-11-29T10:11:00Z", from: { id: psid }, message: "مصراتة" }] : []),
           { id: "previous-sale", created_time: "2026-11-20T10:15:00Z", from: { id: pageId }, message: "الاجمالي 115 د بتوصيل غدوا توصلك\nD01/m" },
@@ -187,7 +190,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
   return { graph, labels, calls };
 }
 
-function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup = () => true, conflictingCity = false } = {}) {
+function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup = () => true, conflictingCity = false, echoAddress = "" } = {}) {
   const event = {
     page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
     classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
@@ -219,6 +222,11 @@ function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup 
     }
     assert.equal(method, "adora_create_echo_order");
     assert.equal(args.p_order.phone, "0912345678");
+    if (echoAddress) {
+      assert.equal(args.p_order.city, "طرابلس (خاصة)");
+      assert.equal(args.p_order.area, "الفرناج");
+      assert.equal(args.p_order.phone2, "0923456789");
+    }
     assert.equal(args.p_order.plan.productsTotal, mayar ? 0 : 180);
     assert.equal(args.p_order.plan.bankTransferAmount, mayar ? 200 : 0);
     assert.equal(args.p_order.customerName, "Test customer");
@@ -229,13 +237,77 @@ function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup 
   });
 
   const graph = graphFixture({
-    conflictingCity,
-    text: mayar ? "الإجمالي 25 دينار\nD01/xl/2" : candidateText,
+    conflictingCity, secondPhone: Boolean(echoAddress),
+    text: mayar ? "الإجمالي 25 دينار\nD01/xl/2" : candidateText + echoAddress,
     address: mayar ? "بنغازي الليثي" : "طرابلس الفرناج",
     attached: [{ id: "11", page_label_name: "A1012" }, { id: "19", page_label_name: "A9000" }],
   });
   return { db, ...graph, event, old, order, orderCalls: () => orderCalls };
 }
+
+test("the verified echo address wins over conflicting customer messages with the same customer phone", async () => {
+  const fixture = workerFixture({ conflictingCity: true, echoAddress: "\nالفرناج" });
+  await processNextEcho({ ...fixture, pageId, psid, createOrders: true, actor: "actor" });
+  assert.equal(fixture.event.state, "completed");
+  assert.equal(fixture.orderCalls(), 1);
+});
+
+test("cancellation retries label cleanup, preserves unrelated labels, and stops after completion", async () => {
+  const earlier = { page_id: pageId, psid, mid: "sale", sent_at: sent, classification: { kind: "candidate" },
+    label_id: "14", label_code: "A1013", make_order_label_id: "12" };
+  const event = { page_id: pageId, psid, mid: "cancel", sent_at: "2026-11-29T10:20:00Z",
+    classification: { kind: "cancel" }, claim_token: "claim" };
+  const tables = { adora_order_echo_inbox: [earlier, event] };
+  const labels = new Set(["14", "12", "19"]);
+  let deletions = 0;
+  let reads = 0;
+  let failOnce = true;
+  const db = fakeDb(tables, (method, args) => {
+    if (method === "adora_claim_echo") {
+      if (event.state === "completed") return { data: [] };
+      event.claim_token = "claim";
+      return { data: [structuredClone(event)] };
+    }
+    assert.equal(method, "adora_cancel_echo_order");
+    assert.equal(args.p_sale_mid, earlier.mid);
+    if (!event.result) {
+      deletions++;
+      event.result = { cancelledSaleMid: "sale", orderCode: "A1013", keepMakeOrder: false };
+    }
+    return { data: event.result };
+  });
+  const graph = {
+    request: async () => ({ id: pageId }),
+    async readConversation() {
+      reads++;
+      return { historyComplete: true, messages: [
+        { id: event.mid, created_time: event.sent_at, from: { id: pageId }, message: "تم الغي الطلب" },
+        { id: earlier.mid, created_time: earlier.sent_at, from: { id: pageId }, message: candidateText },
+      ] };
+    },
+    async removeOrderLabel({ labelId, orderCode }) {
+      assert.equal(orderCode, "A1013");
+      if (failOnce) {
+        failOnce = false;
+        throw Error("TEST_LABEL_FAILURE");
+      }
+      labels.delete(labelId);
+    },
+    async removeMakeOrderLabel({ labelId, beforeRemove }) {
+      assert.equal(await beforeRemove(), true);
+      return labels.delete(labelId);
+    },
+  };
+  const options = { db, graph, pageId, psid, createOrders: true, sendMayar: () => assert.fail("Mayar") };
+  assert.equal(await processNextEcho(options), true);
+  assert.equal(event.state, "retry");
+  assert.equal(await processNextEcho(options), true);
+  assert.equal(await processNextEcho(options), false);
+  assert.equal(event.state, "completed");
+  assert.equal(deletions, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual([...labels], ["19"]);
+});
 
 test("Tripoli creates once, verifies new label, then removes only the recorded old label", async () => {
   const fixture = workerFixture();

@@ -1,4 +1,5 @@
 import { prepareSalePreview } from "./adoraOrderPreview.mjs";
+import { classifySaleText } from "./adoraOrderIntake.mjs";
 
 const INBOX = "adora_order_echo_inbox";
 
@@ -44,6 +45,65 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
   let stage = "configuration";
   try {
     const graphClient = graph ?? graphFactory();
+    if (event.classification?.kind === "cancel") {
+      stage = "cancel_order";
+      if ((await graphClient.request("me", { fields: "id" })).id !== event.page_id) throw Error("META_TOKEN_PAGE_MISMATCH");
+      let target = event.result?.cancelledSaleMid;
+      if (!target) {
+        const history = await graphClient.readConversation({ pageId, psid, mid: event.mid, requireCustomerName: false });
+        const anchor = history.messages.find(message => message.id === event.mid && message.from?.id === pageId);
+        const time = Date.parse(anchor?.created_time);
+        if (!history.historyComplete || classifySaleText(anchor?.message).kind !== "cancel" ||
+            !Number.isFinite(time) || Math.abs(time - Date.parse(event.sent_at)) >= 1000) {
+          await finish("review", "CANCELLATION_TEXT_NOT_VERIFIED", stage);
+          return true;
+        }
+        const sales = history.messages.filter(message => message.from?.id === pageId &&
+          ["candidate", "review"].includes(classifySaleText(message.message).kind));
+        const prior = sales.filter(message => Date.parse(message.created_time) < time)
+          .sort((a, b) => Date.parse(b.created_time) - Date.parse(a.created_time));
+        if (!prior.length || sales.some(message => Date.parse(message.created_time) === time) ||
+            prior[0].created_time === prior[1]?.created_time) {
+          await finish("review", "CANCELLATION_TARGET_NOT_VERIFIED", stage);
+          return true;
+        }
+        target = prior[0].id;
+      }
+      if (!createOrders) {
+        await finish("dry_run_ready", null, null, { previewOnly: true });
+        return true;
+      }
+      const response = await db.rpc("adora_cancel_echo_order", {
+        p_page: pageId, p_mid: event.mid, p_claim: event.claim_token, p_sale_mid: target,
+      });
+      if (response.error?.code === "P0001") {
+        await finish("review", failureReason(response.error), stage);
+        return true;
+      }
+      const result = await read(response, "CANCELLATION_FAILED");
+      stage = "label_cleanup";
+      const sale = await read(pilotRows(db.from(INBOX).select("mid,sent_at,label_id,label_code,label_removed_at,make_order_label_id,make_order_released_at"), event)
+        .eq("mid", result.cancelledSaleMid).single(), "CANCELLED_SALE_READ_FAILED");
+      const updateSale = values => read(pilotRows(db.from(INBOX).update(values), event)
+        .eq("mid", sale.mid), "CANCELLATION_LABEL_UPDATE_FAILED");
+      if (sale.label_id && !sale.label_removed_at) {
+        await graphClient.removeOrderLabel({ psid, labelId: sale.label_id, orderCode: sale.label_code });
+        await updateSale({ label_removed_at: new Date().toISOString() });
+      }
+      if (!result.keepMakeOrder && sale.make_order_label_id && !sale.make_order_released_at) {
+        const canRemove = async () => {
+          const newer = await read(pilotRows(db.from(INBOX).select("mid"), event)
+            .gte("sent_at", sale.sent_at).neq("mid", sale.mid)
+            .neq("classification->>kind", "cancel").limit(1), "ORDER_HISTORY_FAILED");
+          return newer.length === 0;
+        };
+        if (await canRemove() && await graphClient.removeMakeOrderLabel({
+          psid, labelId: sale.make_order_label_id, beforeRemove: canRemove,
+        })) await updateSale({ make_order_released_at: new Date().toISOString() });
+      }
+      await finish("completed", null, null, result);
+      return true;
+    }
     stage = "preview";
     let orderId = event.order_id;
     if (!orderId) {

@@ -14,23 +14,26 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
  const history=await graph.readConversation({pageId:event.page_id,psid:event.psid,mid:event.mid,onStep});
  onStep("preview_sale_window");
  const anchor=history.messages.find(m=>m.id===event.mid&&m.from?.id===event.page_id);
- const classification=classifySaleText(anchor?.message);
+ const classification=classifySaleText(anchor?.message,{includeAddressContext:true});
  if(classification.kind!=="candidate")return review(reparseLegacy&&classification.reason?classification.reason:"SALE_TEXT_NOT_VERIFIED");
- if(!reparseLegacy&&(JSON.stringify(classification.items.map(i=>[i.code,i.size,i.quantity]))!==JSON.stringify(event.classification.items.map(i=>[i.code,i.size,i.quantity]))||classification.total!==event.classification.total))return review("SALE_TEXT_NOT_VERIFIED");
+ if(!reparseLegacy&&(JSON.stringify(classification.items.map(i=>[i.code,i.size,i.quantity]))!==JSON.stringify(event.classification.items.map(i=>[i.code,i.size,i.quantity]))||classification.total!==event.classification.total||Boolean(classification.selection)!==Boolean(event.classification.selection)))return review("SALE_TEXT_NOT_VERIFIED");
  // A prior outgoing sale marker limits the preview to the next sale. No historical codes enter the cart.
  const earlier=history.messages.filter(m=>m.from?.id===event.page_id&&Date.parse(m.created_time)<Date.parse(anchor.created_time)&&classifySaleText(m.message).kind==="candidate");
  const previousSaleAt=earlier.sort((a,b)=>Date.parse(b.created_time)-Date.parse(a.created_time))[0]?.created_time||null;
  const window=currentSaleMessages({messages:history.messages,mid:event.mid,psid:event.psid,pageId:event.page_id,sentAt:event.sent_at,previousSaleAt,historyComplete:history.historyComplete});
  if(window.kind!=="matched")return review(window.reason);
- if(reparseLegacy)await onClassification(classification);
+ if(reparseLegacy){
+  const {addressText,...verified}=classification;
+  await onClassification(verified);
+ }
  async function data(query){const r=await query;if(r.error)throw Error("ERP_READ_FAILED");return r.data;}
  onStep("preview_erp_destinations");
  const [cities,areas]=await Promise.all([data(db.from("cities").select("id,name,is_active,mayar_zone_id").eq("is_active",true).limit(1000)),data(db.from("areas").select("id,city_id,name,is_active,mayar_subzone_id").eq("is_active",true).limit(1000))]);
  onStep("preview_contact");
  if(!Array.isArray(cities)||!Array.isArray(areas)||cities.length>=1000||areas.length>=1000)return review("DESTINATION_CATALOG_INCOMPLETE");
- let contact=extractContact({messages:window.messages,psid:event.psid,cities,areas});
+ let contact=extractContact({messages:window.messages,psid:event.psid,cities,areas,addressText:classification.addressText});
  let contactSource=null;
- if(contact.reason==="AMBIGUOUS_CITY"){
+ if(contact.reason==="AMBIGUOUS_CITY"&&!contact.fromEcho){
   const latest=window.messages.at(-1);
   const lastContact=extractContact({messages:latest?[latest]:[],psid:event.psid,cities,areas});
   const details={
@@ -81,7 +84,7 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
  const stores=await data(db.from("stores").select("id,name").eq("id",storeId).eq("is_active",true).limit(2));
  if(stores.length!==1||stores[0].name!=="Adora")return review("STORE_NOT_ADORA");
  onStep("preview_amounts");
- const plan=planAmounts({total:classification.total,shipping,items});
+ const plan=planAmounts({total:classification.total,shipping,items,selection:classification.selection});
  if(plan.kind!=="planned")return review(plan.reason);
  if(plan.cart.some(i=>Math.abs(i.sale_price*100-Math.round(i.sale_price*100))>0.000001||Math.abs(i.cost_price*100-Math.round(i.cost_price*100))>0.000001))return review("ERP_TWO_DECIMAL_PRECISION");
  onStep("preview_meta_labels");

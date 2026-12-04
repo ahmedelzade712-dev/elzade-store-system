@@ -125,7 +125,7 @@ function money(x){
   const n=Math.round(x*1000);
   return Number.isSafeInteger(n)&&Math.abs(x*1000-n)<0.000001?n:null;
 }
-export function planAmounts({total,shipping,items}={}){
+export function planAmounts({total,shipping,items,selection=false}={}){
   if(!shipping||shipping.kind!=="matched"||!["mayar","private_tripoli"].includes(shipping.channel))return {kind:"review",reason:"SHIPPING_NOT_VALIDATED"};
   const t=money(total),f=money(shipping.fee);
   if(t===null||f===null||f===0||!Array.isArray(items)||!items.length)return {kind:"review",reason:"INVALID_AMOUNT_OR_ITEMS"};
@@ -135,6 +135,24 @@ export function planAmounts({total,shipping,items}={}){
     if(typeof i?.variantId!=="string"||!i.variantId||seen.has(i.variantId)||p===null||p<=0||cost===null||!Number.isSafeInteger(i.quantity)||i.quantity<=0)return {kind:"review",reason:"INVALID_CATALOG_ITEM"};
     seen.add(i.variantId);catalog+=p*i.quantity;qty+=i.quantity;
     if(!Number.isSafeInteger(catalog)||!Number.isSafeInteger(qty))return {kind:"review",reason:"INVALID_CATALOG_TOTAL"};
+  }
+  if(selection){
+    if(shipping.channel!=="private_tripoli")return {kind:"review",reason:"SELECTION_PRIVATE_TRIPOLI_REQUIRED"};
+    const productsTotal=t-f,price=money(items[0].catalogUnitPrice);
+    const samePrice=items.every(item=>money(item.catalogUnitPrice)===price);
+    if(productsTotal<=0||productsTotal>catalog||(!samePrice&&productsTotal!==catalog)){
+      return {kind:"review",reason:"SELECTION_AMOUNT_NOT_CONFIRMED"};
+    }
+    const selectionIntendedQuantity=samePrice?Math.ceil(productsTotal/price):qty;
+    if(samePrice&&productsTotal%(selectionIntendedQuantity*10)!==0)return {kind:"review",reason:"ERP_TWO_DECIMAL_PRECISION"};
+    return {
+      kind:"planned",channel:shipping.channel,paymentMode:"cash",deliveryRate:f/1000,
+      productsTotal:productsTotal/1000,cashCollectionTotal:t/1000,cashDeliveryAmount:f/1000,
+      bankTransferAmount:0,bankAmountSource:null,shippingFee:f/1000,mayarShippingIncluded:false,
+      mayarShippingAmount:0,mayarSentPiecesCount:1,selectionIntendedQuantity,
+      cart:items.map(i=>({variant_id:i.variantId,quantity:i.quantity,
+        sale_price:samePrice?productsTotal/selectionIntendedQuantity/1000:i.catalogUnitPrice,cost_price:i.unitCost})),
+    };
   }
   // User-defined contract: total is remaining COD, including delivery.
   const paymentMode=t===0?"fully_prepaid":t===f?"products_prepaid":"cash";

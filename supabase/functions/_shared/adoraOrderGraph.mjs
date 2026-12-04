@@ -75,12 +75,12 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   const details=await request(thread.id,{fields:"participants"},"GET",signal);
   return participantName(details,psid);
  }
- async function readConversation({pageId,psid,mid,previousSaleAt=null,onStep=()=>{}}){
+ async function readConversation({pageId,psid,mid,previousSaleAt=null,onStep=()=>{},requireCustomerName=true}){
   if(!mid)throw Error("INVALID_CONVERSATION_REQUEST");
   onStep("preview_meta_conversations_lookup");
   const thread=await findConversation(pageId,psid);
   const customerName=participantName(thread,psid);
-  if(!customerName)throw Error("CUSTOMER_NAME_MISSING");
+  if(requireCustomerName&&!customerName)throw Error("CUSTOMER_NAME_MISSING");
   const boundary=previousSaleAt?Date.parse(previousSaleAt):null;
   if(boundary!==null&&!Number.isFinite(boundary))throw Error("INVALID_SALE_BOUNDARY");
   onStep("preview_meta_messages");

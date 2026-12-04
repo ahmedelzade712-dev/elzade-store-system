@@ -101,7 +101,7 @@ export function currentSaleMessages({messages,mid,psid,pageId,sentAt,previousSal
  if(messages.some(m=>m?.from?.id===psid&&typeof m.message==="string"&&(!Number.isFinite(Date.parse(m.created_time))||Date.parse(m.created_time)===anchorTime)))return {kind:"review",reason:"AMBIGUOUS_MESSAGE_TIME"};
  return {kind:"matched",messages:within};
 }
-export function extractContact({messages,psid,cities,areas,dictionary=locationDictionary}){
+export function extractContact({messages,psid,cities,areas,dictionary=locationDictionary,addressText}){
  if(!Array.isArray(messages)||!Array.isArray(cities)||!Array.isArray(areas)||!psid)return {kind:"review",reason:"INVALID_CONTACT_INPUT"};
  const texts=messages.filter(m=>m?.from?.id===psid&&typeof m.message==="string").map(m=>m.message);
  const phones=new Set();
@@ -114,10 +114,12 @@ export function extractContact({messages,psid,cities,areas,dictionary=locationDi
  }
  if(phones.size!==1&&phones.size!==2)return {kind:"review",reason:phones.size?"AMBIGUOUS_PHONE":"MISSING_PHONE"};
  const catalog=bindLocationDictionary(cities,areas,dictionary);
- const hits=texts.flatMap(text=>addressMatches(text,catalog.byFirstWord));
+ const echoHits=addressText?addressMatches(addressText,catalog.byFirstWord):[];
+ const hits=echoHits.length?echoHits:texts.flatMap(text=>addressMatches(text,catalog.byFirstWord));
  if(hits.some(hit=>hit.record.unbound))return {kind:"review",reason:"LOCATION_DICTIONARY_ERP_MISMATCH"};
  const reviewCity=(ids)=>({kind:"review",reason:ids.size?"AMBIGUOUS_CITY":"MISSING_CITY",
-  candidateCities:[...ids].slice(0,10).map(id=>catalog.citiesById.get(id).name)});
+  candidateCities:[...ids].slice(0,10).map(id=>catalog.citiesById.get(id).name),
+  ...(echoHits.length?{fromEcho:true}:{})});
  // A city that is also an area may be a neighborhood in the explicitly named city.
  const cityHits=hits.filter(hit=>hit.role==="city"||(hit.role!=="area"&&hit.record.cities.size>0&&
   (hit.record.areas.size===0||([...hit.record.areas.values()].every(area=>hit.record.cities.has(area.city_id))&&

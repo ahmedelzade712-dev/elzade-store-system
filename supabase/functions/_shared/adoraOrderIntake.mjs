@@ -2,14 +2,41 @@
  * Pure classification only. No database, carrier, or financial writes.
  * A zero total requires confirmed bank-transfer information at a separate gate.
  */
-export function classifySaleText(text) {
+export function classifySaleText(text,{includeAddressContext=false}={}) {
   if(typeof text!=="string"||!text.trim())return {kind:"ignore"};
+  if(text.trim()==="تم الغي الطلب")return {kind:"cancel"};
   const value=text.trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0));
   const codeLike=/(?:^|[\s#])[A-Za-z][0-9]{2,}\s*\/\s*[A-Za-z0-9]+/u;
   if(!codeLike.test(value))return {kind:"ignore"};
   if(value.length>4096)return {kind:"review",reason:"SALE_TEXT_TOO_LONG"};
   const items=[];
   let prefix=value;
+  let addressText="";
+  const rows=value.split(/\r?\n/u);
+  const lastProductRow=rows.findLastIndex(line=>codeLike.test(line));
+  if(lastProductRow>=0){
+    const inline=/^(.*?[A-Za-z0-9])\s+([\p{Script=Arabic}\p{N}\s()،.-]*\p{Script=Arabic}[\p{Script=Arabic}\p{N}\s()،.-]*)$/u.exec(rows[lastProductRow]);
+    const tail=[inline?.[2],...rows.slice(lastProductRow+1)].filter(Boolean).join("\n").trim();
+    if(/^[\p{Script=Arabic}\p{N}\s()،.-]+$/u.test(tail)&&/\p{Script=Arabic}/u.test(tail)&&
+      !/(?:ال[إا]جمال[يى]|\d\s*(?:دينار|د(?:\.\s*ل)?)(?!\p{L}))/u.test(tail)){
+      addressText=tail;
+      prefix=[...rows.slice(0,lastProductRow),inline?.[1]??rows[lastProductRow]].join("\n").trimEnd();
+    }
+  }
+  let selection=false;
+  const productRows=prefix.split(/\r?\n/u);
+  for(let index=productRows.length-1;index>=0;index--){
+    const row=productRows[index].trim();
+    if(!row)continue;
+    if(!codeLike.test(row))break;
+    if(!/\s+or\s+/iu.test(row))continue;
+    const options=row.split(/\s+or\s+/iu);
+    const first=/^([A-Za-z][0-9]{2,})\s*\/\s*[A-Za-z0-9]+(?:\s*\/\s*[^\s/]+)?$/u.exec(options[0]);
+    if(!first)return {kind:"review",reason:"AMBIGUOUS_SALE_FORMAT"};
+    productRows[index]=options.map(option=>/^[A-Za-z0-9]+(?:\s*\/\s*\d+)?$/u.test(option)?first[1]+"/"+option:option).join(" ");
+    selection=true;
+  }
+  prefix=productRows.join("\n");
   const last=/(?:^|\s)([A-Za-z][0-9]{2,})\s*\/\s*([A-Za-z0-9]+)(?:\s*\/\s*([^\s/]+))?$/u;
   while(true){
     const m=last.exec(prefix);
@@ -38,7 +65,8 @@ export function classifySaleText(text) {
   }
   const total=Number(match[1].replace("٫","."));
   if(!Number.isFinite(total)||total>Number.MAX_SAFE_INTEGER/1000)return {kind:"review",reason:"INVALID_TOTAL",items};
-  return {kind:"candidate",items,total,paymentReviewRequired:total===0};
+  if(includeAddressContext)addressText=[...lines.filter(line=>line!==totalLines[0]),suffix,addressText].filter(Boolean).join("\n");
+  return {kind:"candidate",items,total,paymentReviewRequired:total===0,...(selection?{selection:true}:{}),...(addressText?{addressText}:{})};
 }
 
 export function collectOrderEchoes(payload,pageId,pilotPsid) {
@@ -58,7 +86,8 @@ export function collectOrderEchoes(payload,pageId,pilotPsid) {
         issues.push({reason:"INVALID_SALE_EVENT_IDENTITY"});
         continue;
       }
-      candidates.push({pageId,psid,mid:m.mid,sentAt:new Date(event.timestamp).toISOString(),classification:parsed,saleText:m.text.length<=4096?m.text:null});
+      const {addressText,...classification}=parsed;
+      candidates.push({pageId,psid,mid:m.mid,sentAt:new Date(event.timestamp).toISOString(),classification,saleText:m.text.length<=4096?m.text:null});
     }
   }
   return {candidates,issues};

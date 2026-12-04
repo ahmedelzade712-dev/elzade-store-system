@@ -21,7 +21,8 @@ create table public.orders(
   mayar_shipping_amount numeric not null default 0, mayar_bank_transfer_amount numeric not null default 0,
   mayar_bank_transfer_recorded boolean not null default false, exchange_return_received boolean not null default false,
   created_at timestamptz default now(), mayar_delivery_result text, mayar_id integer, mayar_shipment_id integer,
-  mayar_code text, mayar_shipment_code text, exchange_original_order_id uuid references orders
+  mayar_code text, mayar_shipment_code text, exchange_original_order_id uuid references orders,
+  is_trial_order boolean, trial_status text, trial_due_at timestamptz, notes text
 );
 create table public.products(id uuid primary key, store_id uuid references stores, is_active boolean);
 create table public.product_variants(
@@ -32,7 +33,8 @@ create table public.agent_product_codes(code text primary key, product_id uuid r
 create table public.order_items(
   id uuid primary key default gen_random_uuid(), order_id uuid not null references orders on delete cascade,
   variant_id uuid not null references product_variants, quantity integer not null,
-  unit_price numeric(12,2) not null, unit_cost numeric(12,2) not null, is_trial_item boolean, trial_kept boolean
+  unit_price numeric(12,2) not null, unit_cost numeric(12,2) not null, is_trial_item boolean, trial_kept boolean,
+  trial_group_key text
 );
 create table public.inventory_movements(
   id uuid primary key default gen_random_uuid(), variant_id uuid not null references product_variants,
@@ -72,6 +74,7 @@ create table public.adora_order_echo_inbox(
 
 \ir ../supabase/migrations/20261129154724_adora_echo_order_transaction.sql
 \ir ../supabase/migrations/20261129173929_adora_echo_pilot_cleanup.sql
+\ir ../supabase/migrations/20261203180000_adora_echo_cancellation_selection.sql
 
 insert into stores values ('00000000-0000-0000-0000-000000000001','Adora',true);
 insert into cities values
@@ -208,4 +211,70 @@ end;
 $$;
 \ir adoraEchoPilotReview.sql
 \ir adoraTelegramOutbox.sql
+
+do $$
+declare
+  actor uuid := '00000000-0000-0000-0000-000000000006';
+  selection_id uuid;
+  claim uuid;
+  doc jsonb;
+  outcome jsonb;
+  before_other bigint;
+  before_finance bigint;
+  before_xl integer;
+  before_2xl integer;
+  msg text;
+begin
+  insert into product_variants values
+    ('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000007','black','2XL',true,10,100,65);
+  select count(*) into before_other from orders;
+  select count(*) into before_finance from financial_transactions;
+  select stock_quantity into before_xl from product_variants where size='XL';
+  select stock_quantity into before_2xl from product_variants where size='2XL';
+  perform pg_temp.receive_echo('selection-sale', 105, 1, '[{"code":"D01","size":"2XL","quantity":1}]');
+  update adora_order_echo_inbox set classification=classification || '{"selection":true}',
+    psid='selection-user', sent_at=now() - interval '1 minute' where mid='selection-sale';
+  select claim_token into strict claim from adora_claim_echo('1','selection-user');
+  doc := jsonb_set(pg_temp.order_document(true,85,20,0,1),'{plan,cart,1}',
+    '{"variant_id":"00000000-0000-0000-0000-000000000010","quantity":1,"sale_price":85,"cost_price":65}');
+  doc := jsonb_set(doc,'{plan,selectionIntendedQuantity}','1');
+  selection_id := adora_create_echo_order('1','selection-sale',claim,actor,doc);
+  update adora_order_echo_inbox set state='completed', claim_token=null where mid='selection-sale';
+  if not exists (select 1 from orders where id=selection_id and is_trial_order and trial_status='open'
+    and trial_due_at is not null and notes like '%: 1' and total_amount=85 and total_cost=50 and shipping_fee=20)
+    or (select count(*) from order_items where order_id=selection_id and is_trial_item
+      and trial_group_key like '%-black' and not trial_kept and unit_price=85) <> 2
+    or (select stock_quantity from product_variants where size='XL') <> before_xl-1
+    or (select stock_quantity from product_variants where size='2XL') <> before_2xl-1
+    or (select count(*) from inventory_movements where movement_type='selection_send') <> 2
+    or (select count(*) from financial_transactions) <> before_finance then
+    raise exception 'Selection persistence, reservation, or cash ledger failed';
+  end if;
+
+  insert into adora_order_echo_inbox(page_id,mid,psid,sent_at,classification) values
+    ('1','wrong-conversation-cancel','other-user',now(),'{"kind":"cancel"}'),
+    ('1','selection-cancel','selection-user',now(),'{"kind":"cancel"}');
+  select claim_token into strict claim from adora_claim_echo('1','other-user');
+  begin
+    perform adora_cancel_echo_order('1','wrong-conversation-cancel',claim,'selection-sale');
+    raise exception 'Wrong conversation was permitted';
+  exception when others then
+    get stacked diagnostics msg = message_text;
+    if msg <> 'CANCELLATION_TARGET_NOT_VERIFIED' then raise; end if;
+  end;
+  select claim_token into strict claim from adora_claim_echo('1','selection-user');
+  outcome := adora_cancel_echo_order('1','selection-cancel',claim,'selection-sale');
+  if outcome is distinct from adora_cancel_echo_order('1','selection-cancel',claim,'selection-sale')
+    or not exists (select 1 from adora_order_echo_inbox where mid='selection-sale'
+      and state='purged' and purged_order_id=selection_id and purged_order_code=outcome->>'orderCode')
+    or exists (select 1 from orders where id=selection_id)
+    or (select count(*) from orders) <> before_other
+    or (select stock_quantity from product_variants where size='XL') <> before_xl
+    or (select stock_quantity from product_variants where size='2XL') <> before_2xl
+    or (select count(*) from financial_transactions) <> before_finance then
+    raise exception 'Cancellation replay, target, inventory, or ledger failed';
+  end if;
+end;
+$$;
 rollback;
