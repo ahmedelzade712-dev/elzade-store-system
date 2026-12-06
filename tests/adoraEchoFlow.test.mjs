@@ -53,6 +53,7 @@ test("signature, pilot binding, attachment ignore, and durability before acknowl
   assert.equal((await webhook(signed([
     echo("other", undefined, { recipient: { id: "999" } }),
     echo("ordinary", "أهلًا"),
+    { sender: { id: pageId }, recipient: { id: psid }, follow_up: { starred: true } },
     echo("attached", undefined, { message: { is_echo: true, mid: "attached", text: candidateText, attachments: [{}] } }),
   ]))).status, 200);
   assert.equal(rows.size, 0);
@@ -116,10 +117,6 @@ function fakeDb(tables, rpc) {
         update(values) { patch = values; return query; },
         eq(key, value) { filters.push((row) => key === "orders.status" ? row.orders?.status === value : row[key] === value); return query; },
         or(value) {
-          if (value.startsWith("label_removed_at.")) {
-            filters.push((row) => !row.label_removed_at || (row.make_order_label_id && !row.make_order_released_at));
-            return query;
-          }
           const numbers = value.match(/\d+/g);
           filters.push((row) => numbers.includes(row.phone) || numbers.includes(row.phone2));
           return query;
@@ -129,8 +126,6 @@ function fakeDb(tables, rpc) {
         not(key, operation, value) { assert.equal(operation, "is"); filters.push((row) => (row[key] ?? null) !== value); return query; },
         lt(key, value) { filters.push((row) => row[key] < value); return query; },
         gt(key, value) { filters.push((row) => row[key] > value); return query; },
-        gte(key, value) { filters.push((row) => row[key] >= value); return query; },
-        neq(key, value) { filters.push((row) => (key === "classification->>kind" ? row.classification?.kind : row[key]) !== value); return query; },
         limit(value) { cap = value; return query; },
         order() { return query; },
         single() { single = true; return query; },
@@ -190,7 +185,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
   return { graph, labels, calls };
 }
 
-function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup = () => true, conflictingCity = false, echoAddress = "" } = {}) {
+function workerFixture({ mayar = false, existingOrder = false, conflictingCity = false, echoAddress = "" } = {}) {
   const event = {
     page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
     classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
@@ -212,7 +207,6 @@ function workerFixture({ mayar = false, existingOrder = false, allowMakeCleanup 
   if (conflictingCity) { tables.cities.push({ id: "misrata", name: "مصراتة .", is_active: true, mayar_zone_id: 7 }); tables.areas.push({ id: "misrata-city-area", city_id: "misrata", name: "مصراتة", is_active: true, mayar_subzone_id: 8 }); }
   let orderCalls = 0;
   const db = fakeDb(tables, async (method, args) => {
-    if (method === "adora_make_order_cleanup_allowed") return { data: allowMakeCleanup() };
     if (method === "adora_claim_echo") {
       assert.deepEqual(args, { p_page: pageId, p_psid: psid });
       if (event.state === "completed") return { data: [] };
@@ -270,10 +264,10 @@ test("cancellation retries label cleanup, preserves unrelated labels, and stops 
     }
     assert.equal(method, "adora_cancel_echo_order");
     assert.equal(args.p_sale_mid, earlier.mid);
-    if (!event.result) {
-      deletions++;
-      event.result = { cancelledSaleMid: "sale", orderCode: "A1013", keepMakeOrder: false };
-    }
+    assert.equal(event.result, undefined, "a persisted cancellation must never call the deletion RPC again");
+    deletions++;
+    earlier.state = "purged";
+    event.result = { cancelledSaleMid: "sale", orderCode: "A1013", keepMakeOrder: false };
     return { data: event.result };
   });
   const graph = {
@@ -293,10 +287,6 @@ test("cancellation retries label cleanup, preserves unrelated labels, and stops 
       }
       labels.delete(labelId);
     },
-    async removeMakeOrderLabel({ labelId, beforeRemove }) {
-      assert.equal(await beforeRemove(), true);
-      return labels.delete(labelId);
-    },
   };
   const options = { db, graph, pageId, psid, createOrders: true, sendMayar: () => assert.fail("Mayar") };
   assert.equal(await processNextEcho(options), true);
@@ -306,7 +296,31 @@ test("cancellation retries label cleanup, preserves unrelated labels, and stops 
   assert.equal(event.state, "completed");
   assert.equal(deletions, 1);
   assert.equal(reads, 1);
-  assert.deepEqual([...labels], ["19"]);
+  assert.deepEqual([...labels], ["12", "19"]);
+});
+
+test("A1059-style retry completes from the saved purge and removed code without contacting Meta or ERP mutation RPCs", async () => {
+  const result = { cancelledSaleMid: "sale", orderCode: "A1059", keepMakeOrder: false };
+  const event = { page_id: pageId, psid, mid: "cancel", classification: { kind: "cancel" },
+    state: "retry", failure_stage: "label_cleanup", reason: "LABEL_REMOVAL_NOT_VERIFIED", result };
+  const sale = { page_id: pageId, psid, mid: "sale", state: "purged", purged_order_code: "A1059",
+    label_id: "14", label_code: "A1059", label_removed_at: sent, make_order_label_id: "12" };
+  const originalSale = structuredClone(sale);
+  const db = fakeDb({ adora_order_echo_inbox: [sale, event] }, method => {
+    assert.equal(method, "adora_claim_echo");
+    if (event.state === "completed") return { data: [] };
+    event.state = "processing";
+    event.claim_token = "claim";
+    return { data: [structuredClone(event)] };
+  });
+  const options = { db, pageId, psid, createOrders: true, graphFactory: () => assert.fail("no Meta calls") };
+  assert.equal(await processNextEcho(options), true);
+  assert.equal(await processNextEcho(options), false);
+  assert.equal(event.state, "completed");
+  assert.equal(event.failure_stage, null);
+  assert.equal(event.reason, null);
+  assert.deepEqual(event.result, result);
+  assert.deepEqual(sale, originalSale);
 });
 
 test("Tripoli creates once, verifies new label, then removes only the recorded old label", async () => {
@@ -357,21 +371,21 @@ test("cleanup waits 20 days after completion and retains MID and unrelated label
   assert.ok(fixture.event.label_removed_at);
   assert.equal(fixture.event.mid, "sale");
   assert.equal(fixture.event.order_id, "order");
-  assert.ok(fixture.event.make_order_released_at);
-  assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["A9000"]);
+  assert.equal(fixture.event.make_order_label_id, undefined);
+  assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["make order", "A9000"]);
 });
 
-test("make order is retained when a newer sale appears during cleanup", async () => {
-  let guardCalls = 0;
-  const fixture = workerFixture({ allowMakeCleanup: () => ++guardCalls === 1 });
+test("maintenance does not revisit a removed order code even when a legacy make order is recorded", async () => {
+  const fixture = workerFixture();
   await processNextEcho({ ...fixture, pageId, psid, createOrders: true, actor: "actor" });
   fixture.event.orders = { status: "delivered" };
   fixture.event.completed_seen_at = "2026-11-01T00:00:00Z";
-  await cleanCompletedEchoLabels({ ...fixture, pageId, psid, now: new Date("2026-11-21T00:00:00Z") });
-  assert.ok(fixture.event.label_removed_at);
-  assert.equal(fixture.event.make_order_released_at, undefined);
-  assert.equal(guardCalls, 2);
-  assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["make order", "A9000"]);
+  fixture.event.label_removed_at = sent;
+  fixture.event.make_order_label_id = "12";
+  const calls = fixture.calls.length;
+  await cleanCompletedEchoLabels({ ...fixture, pageId, psid, now: new Date("2026-12-01T00:00:00Z") });
+  assert.equal(fixture.calls.length, calls);
+  assert.equal(fixture.event.label_removed_at, sent);
 });
 
 test("maintenance with no saved event never initializes Graph", async () => {

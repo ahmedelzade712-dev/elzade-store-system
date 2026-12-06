@@ -133,16 +133,13 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    verified=await readLabels(psid);
    if(verified.some(x=>x.id===oldLabelId)||!verified.some(x=>x.id===id&&x.page_label_name===orderCode))throw Error("OLD_LABEL_REMOVE_NOT_VERIFIED");
   }
-  const makeOrder=verified.filter(x=>x.page_label_name==="make order");
-  const makeOrderLabelId=makeOrder.length===1&&/^\d+$/.test(makeOrder[0].id)?makeOrder[0].id:null;
-  return {labelId:id,verified:true,makeOrderPresent:makeOrder.length>0,makeOrderLabelId};
+  return {labelId:id,verified:true};
  }
- async function removeTrackedLabel({psid,labelId,name,beforeRemove}){
+ async function removeTrackedLabel({psid,labelId,name}){
   const labels=await readLabels(psid);
   const attached=labels.find(label=>label.id===labelId);
   if(!attached)return true;
   if(attached.page_label_name!==name||!/^\d+$/.test(labelId))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
-  if(beforeRemove&&!await beforeRemove())return false;
   await request(labelId+"/label",{user:psid},"DELETE");
   if((await readLabels(psid)).some(label=>label.id===labelId))throw Error("LABEL_REMOVAL_NOT_VERIFIED");
   return true;
@@ -151,8 +148,5 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(!orderCodePattern.test(orderCode))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
   return removeTrackedLabel({psid,labelId,name:orderCode});
  }
- async function removeMakeOrderLabel({psid,labelId,beforeRemove}){
-  return removeTrackedLabel({psid,labelId,name:"make order",beforeRemove});
- }
- return {request,readConversation,readCustomerName,readLabels,ensureOrderLabel,removeOrderLabel,removeMakeOrderLabel};
+ return {request,readConversation,readCustomerName,readLabels,ensureOrderLabel,removeOrderLabel};
 }

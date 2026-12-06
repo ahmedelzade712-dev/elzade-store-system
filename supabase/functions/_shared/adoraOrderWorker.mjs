@@ -44,12 +44,14 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
 
   let stage = "configuration";
   try {
-    const graphClient = graph ?? graphFactory();
     if (event.classification?.kind === "cancel") {
       stage = "cancel_order";
-      if ((await graphClient.request("me", { fields: "id" })).id !== event.page_id) throw Error("META_TOKEN_PAGE_MISMATCH");
-      let target = event.result?.cancelledSaleMid;
-      if (!target) {
+      let graphClient = graph;
+      let result = event.result;
+      // The cancellation RPC persists its result in the same transaction as the purge.
+      if (!result?.cancelledSaleMid) {
+        graphClient ??= graphFactory();
+        if ((await graphClient.request("me", { fields: "id" })).id !== event.page_id) throw Error("META_TOKEN_PAGE_MISMATCH");
         const history = await graphClient.readConversation({ pageId, psid, mid: event.mid, requireCustomerName: false });
         const anchor = history.messages.find(message => message.id === event.mid && message.from?.id === pageId);
         const time = Date.parse(anchor?.created_time);
@@ -67,43 +69,40 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
           await finish("review", "CANCELLATION_TARGET_NOT_VERIFIED", stage);
           return true;
         }
-        target = prior[0].id;
+        if (!createOrders) {
+          await finish("dry_run_ready", null, null, { previewOnly: true });
+          return true;
+        }
+        const response = await db.rpc("adora_cancel_echo_order", {
+          p_page: pageId, p_mid: event.mid, p_claim: event.claim_token, p_sale_mid: prior[0].id,
+        });
+        if (response.error?.code === "P0001") {
+          await finish("review", failureReason(response.error), stage);
+          return true;
+        }
+        result = await read(response, "CANCELLATION_FAILED");
       }
-      if (!createOrders) {
-        await finish("dry_run_ready", null, null, { previewOnly: true });
-        return true;
-      }
-      const response = await db.rpc("adora_cancel_echo_order", {
-        p_page: pageId, p_mid: event.mid, p_claim: event.claim_token, p_sale_mid: target,
-      });
-      if (response.error?.code === "P0001") {
-        await finish("review", failureReason(response.error), stage);
-        return true;
-      }
-      const result = await read(response, "CANCELLATION_FAILED");
       stage = "label_cleanup";
-      const sale = await read(pilotRows(db.from(INBOX).select("mid,sent_at,label_id,label_code,label_removed_at,make_order_label_id,make_order_released_at"), event)
-        .eq("mid", result.cancelledSaleMid).single(), "CANCELLED_SALE_READ_FAILED");
-      const updateSale = values => read(pilotRows(db.from(INBOX).update(values), event)
-        .eq("mid", sale.mid), "CANCELLATION_LABEL_UPDATE_FAILED");
+      const sale = await read(pilotRows(db.from(INBOX).select("mid,label_id,label_code,label_removed_at"), event)
+        .eq("mid", result.cancelledSaleMid).eq("state", "purged").single(), "CANCELLED_SALE_READ_FAILED");
       if (sale.label_id && !sale.label_removed_at) {
+        if (!createOrders) {
+          await finish("retry", "LIVE_PROCESSING_DISABLED", stage);
+          return true;
+        }
+        graphClient ??= graphFactory();
+        if (event.result?.cancelledSaleMid &&
+            (await graphClient.request("me", { fields: "id" })).id !== event.page_id) {
+          throw Error("META_TOKEN_PAGE_MISMATCH");
+        }
         await graphClient.removeOrderLabel({ psid, labelId: sale.label_id, orderCode: sale.label_code });
-        await updateSale({ label_removed_at: new Date().toISOString() });
-      }
-      if (!result.keepMakeOrder && sale.make_order_label_id && !sale.make_order_released_at) {
-        const canRemove = async () => {
-          const newer = await read(pilotRows(db.from(INBOX).select("mid"), event)
-            .gte("sent_at", sale.sent_at).neq("mid", sale.mid)
-            .neq("classification->>kind", "cancel").limit(1), "ORDER_HISTORY_FAILED");
-          return newer.length === 0;
-        };
-        if (await canRemove() && await graphClient.removeMakeOrderLabel({
-          psid, labelId: sale.make_order_label_id, beforeRemove: canRemove,
-        })) await updateSale({ make_order_released_at: new Date().toISOString() });
+        await read(pilotRows(db.from(INBOX).update({ label_removed_at: new Date().toISOString() }), event)
+          .eq("mid", sale.mid), "CANCELLATION_LABEL_UPDATE_FAILED");
       }
       await finish("completed", null, null, result);
       return true;
     }
+    const graphClient = graph ?? graphFactory();
     stage = "preview";
     let orderId = event.order_id;
     if (!orderId) {
@@ -184,7 +183,7 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
           pageId, psid, orderCode: labelCode, onStep: (step) => { stage = step; },
         });
         labelId = verified.labelId;
-        await save({ label_id: labelId, label_code: labelCode, make_order_label_id: verified.makeOrderLabelId });
+        await save({ label_id: labelId, label_code: labelCode });
       } else if (!(await graphClient.readLabels(psid)).some((label) => label.id === labelId && label.page_label_name === labelCode)) {
         throw Error("RECORDED_LABEL_NOT_ATTACHED");
       }
@@ -211,10 +210,10 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
 
 export async function cleanCompletedEchoLabels({ db, graph, pageId, psid, now = new Date() }) {
   const scope = { page_id: pageId, psid };
-  const columns = "mid,label_id,label_code,label_removed_at,completed_seen_at,make_order_label_id,make_order_released_at";
+  const columns = "mid,label_id,label_code,completed_seen_at";
   const completed = await read(pilotRows(db.from(INBOX).select(columns + ",orders!inner(status)"), scope)
     .eq("orders.status", "delivered").eq("state", "completed").not("label_id", "is", null)
-    .or("label_removed_at.is.null,and(make_order_label_id.not.is.null,make_order_released_at.is.null)")
+    .is("label_removed_at", null)
     .order("completed_seen_at", { nullsFirst: true }).limit(100), "CLEANUP_READ_FAILED");
   const purged = await read(pilotRows(db.from(INBOX).select(columns), scope)
     .eq("state", "purged").not("label_id", "is", null).is("label_removed_at", null)
@@ -229,20 +228,8 @@ export async function cleanCompletedEchoLabels({ db, graph, pageId, psid, now = 
       await read(update({ completed_seen_at: now.toISOString() }).is("completed_seen_at", null), "COMPLETION_UPDATE_FAILED");
     } else if (event.purged || now.getTime() - Date.parse(event.completed_seen_at) >= 20 * 86400000) {
       try {
-        if (!event.label_removed_at) {
-          await graph.removeOrderLabel({ psid, labelId: event.label_id, orderCode: event.label_code });
-          await read(update({ label_removed_at: now.toISOString() }), "CLEANUP_UPDATE_FAILED");
-        }
-        if (!event.purged && event.make_order_label_id && !event.make_order_released_at) {
-          const canRemove = () => read(db.rpc("adora_make_order_cleanup_allowed", {
-            p_page: pageId, p_psid: psid, p_mid: event.mid,
-          }), "MAKE_ORDER_CLEANUP_GUARD_FAILED");
-          if (await canRemove() && await graph.removeMakeOrderLabel({
-            psid, labelId: event.make_order_label_id, beforeRemove: canRemove,
-          })) {
-            await read(update({ make_order_released_at: now.toISOString() }), "MAKE_ORDER_CLEANUP_UPDATE_FAILED");
-          }
-        }
+        await graph.removeOrderLabel({ psid, labelId: event.label_id, orderCode: event.label_code });
+        await read(update({ label_removed_at: now.toISOString() }), "CLEANUP_UPDATE_FAILED");
         await read(update({ failure_stage: null, reason: null }), "CLEANUP_UPDATE_FAILED");
       } catch (error) {
         await read(update({ failure_stage: "label_cleanup", reason: failureReason(error) }), "CLEANUP_FAILURE_UPDATE_FAILED");

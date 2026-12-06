@@ -87,10 +87,8 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
  const plan=planAmounts({total:classification.total,shipping,items,selection:classification.selection});
  if(plan.kind!=="planned")return review(plan.reason);
  if(plan.cart.some(i=>Math.abs(i.sale_price*100-Math.round(i.sale_price*100))>0.000001||Math.abs(i.cost_price*100-Math.round(i.cost_price*100))>0.000001))return review("ERP_TWO_DECIMAL_PRECISION");
- onStep("preview_meta_labels");
- const labelRows=await graph.readLabels(event.psid);
  // Store only a compact preview, not the conversation or full phone numbers.
- const result={previewOnly:true,conversationId:history.conversationId,customerNameAvailable:Boolean(history.customerName),phoneCount:phones.length,phoneSuffixes:phones.map(n=>n.slice(-4)),city:contact.city,area:contact.area,store:stores[0].name,items:classification.items,plan,makeOrderPresent:labelRows.some(l=>l.page_label_name==="make order"),...(contactSource?{contactSource}:{})};
+ const result={previewOnly:true,conversationId:history.conversationId,customerNameAvailable:Boolean(history.customerName),phoneCount:phones.length,phoneSuffixes:phones.map(n=>n.slice(-4)),city:contact.city,area:contact.area,store:stores[0].name,items:classification.items,plan,...(contactSource?{contactSource}:{})};
  const order=includeOrder?{
   customerName:history.customerName,phone:contact.phone,phone2:contact.phone2,
   cityId:contact.cityId,areaId:contact.areaId,city:contact.city,area:contact.area,storeId,plan
