@@ -10,7 +10,7 @@ async function authentic(raw, signature, secret) {
   return crypto.subtle.verify("HMAC", key, bytes, raw);
 }
 
-export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, maintenanceToken, accept, process, cleanup, defer, drainAlerts = null }) {
+export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, maintenanceToken, accept, process, cleanup, defer }) {
   return async (request) => {
     if (request.method === "GET") {
       if (!verifyToken) return new Response("Configuration unavailable", { status: 503 });
@@ -24,18 +24,8 @@ export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, mainte
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
 
     try {
-      if (maintenanceToken && request.headers.get("authorization") === "Bearer " + maintenanceToken) {
-        if (drainAlerts) {
-          try {
-            defer(Promise.resolve().then(drainAlerts).catch(() => console.error("ADORA_TELEGRAM_DRAIN_FAILED")));
-          } catch {
-            console.error("ADORA_TELEGRAM_SCHEDULING_FAILED");
-          }
-        }
-        // Work only from the durable inbox. Bound a single invocation.
-        for (let count = 0; count < 3; count++) {
-          if (!await process()) break;
-        }
+      if (maintenanceToken && new URL(request.url).searchParams.get("task") === "label-retention" &&
+          request.headers.get("authorization") === "Bearer " + maintenanceToken) {
         await cleanup();
         return new Response(null, { status: 204 });
       }
@@ -62,9 +52,12 @@ export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, mainte
         classification: candidate.classification,
       }));
       if (rows.length) {
-        await accept(rows);
-        // An execution failure after durable acceptance is handled by maintenance.
-        defer(Promise.resolve().then(process).catch(() => console.error("ADORA_BACKGROUND_FAILED")));
+        const inserted = await accept(rows);
+        if (inserted.length) defer((async () => {
+          for (const { mid } of inserted) {
+            try { await process(mid); } catch { console.error("ADORA_BACKGROUND_FAILED"); }
+          }
+        })());
       }
       if (issues.length) return new Response("Invalid sale identity", { status: 422 });
       return new Response("EVENT_RECEIVED");

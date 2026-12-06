@@ -280,4 +280,35 @@ begin
   end if;
 end;
 $$;
+\ir ../supabase/migrations/20261206230000_adora_execute_once.sql
+do $$
+declare
+  claimed public.adora_order_echo_inbox%rowtype;
+begin
+  if exists (select 1 from adora_claim_echo_once('1','2','late-rollback')) then
+    raise exception 'Legacy event replayed';
+  end if;
+  perform pg_temp.receive_echo('new-once', 195);
+  select * into strict claimed from adora_claim_echo_once('1','2','new-once');
+  if claimed.state <> 'processing' or claimed.attempts <> 1
+    or exists (select 1 from adora_claim_echo_once('1','2','new-once')) then
+    raise exception 'Event claim is not one-shot';
+  end if;
+  perform pg_temp.receive_echo('busy-once', 195);
+  select * into strict claimed from adora_claim_echo_once('1','2','busy-once');
+  if claimed.state <> 'review' or claimed.reason <> 'CONVERSATION_ALREADY_PROCESSING' then
+    raise exception 'Concurrent events are not isolated';
+  end if;
+  update adora_order_echo_inbox set state='review', failure_stage='shipment',
+    reason='MAYAR_CODE_SAVE_FAILED', label_id='123'
+    where mid='new-once';
+  if (select count(*) from adora_claim_telegram_alert_once('1','2','new-once','shipment','MAYAR_CODE_SAVE_FAILED')) <> 1
+    or exists (select 1 from adora_claim_telegram_alert_once('1','2','new-once','shipment','MAYAR_CODE_SAVE_FAILED')) then
+    raise exception 'Notification was not reserved once';
+  end if;
+  if not adora_reserve_label_removal('1','2','new-once') or adora_reserve_label_removal('1','2','new-once') then
+    raise exception 'Label removal was not reserved once';
+  end if;
+end;
+$$;
 rollback;

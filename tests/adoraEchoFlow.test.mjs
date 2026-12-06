@@ -40,7 +40,9 @@ test("signature, pilot binding, attachment ignore, and durability before acknowl
     async accept(batch) {
       accepted();
       await waitForStore;
-      for (const row of batch) rows.set(row.mid, row);
+      const inserted = batch.filter(row => !rows.has(row.mid));
+      for (const row of inserted) rows.set(row.mid, row);
+      return inserted;
     },
     async process() { assert.ok(rows.size); processCount++; return false; },
     async cleanup() {},
@@ -70,7 +72,8 @@ test("signature, pilot binding, attachment ignore, and durability before acknowl
   assert.equal(Object.hasOwn(rows.get("sale"), "saleText"), false);
   assert.equal((await webhook(signed([echo("sale")]))).status, 200);
   assert.equal(rows.size, 1);
-  assert.equal((await webhook(new Request(url, { method: "POST", headers: { authorization: "Bearer maint" } }))).status, 204);
+  assert.equal(processCount, 1);
+  assert.equal((await webhook(new Request(url + "?task=label-retention", { method: "POST", headers: { authorization: "Bearer maint" } }))).status, 204);
 });
 
 test("failed durable write returns 503 and schedules no work", async () => {
@@ -124,6 +127,7 @@ function fakeDb(tables, rpc) {
         in(key, values) { filters.push((row) => values.includes(row[key])); return query; },
         is(key, value) { filters.push((row) => (row[key] ?? null) === value); return query; },
         not(key, operation, value) { assert.equal(operation, "is"); filters.push((row) => (row[key] ?? null) !== value); return query; },
+        lte(key, value) { filters.push((row) => Date.parse(row[key]) <= Date.parse(value)); return query; },
         lt(key, value) { filters.push((row) => row[key] < value); return query; },
         gt(key, value) { filters.push((row) => row[key] > value); return query; },
         limit(value) { cap = value; return query; },
@@ -185,7 +189,14 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
   return { graph, labels, calls };
 }
 
-function workerFixture({ mayar = false, existingOrder = false, conflictingCity = false, echoAddress = "", repeat = false } = {}) {
+function reserveTestLabel(rows, { p_mid }) {
+  const row = rows.find(item => item.mid === p_mid);
+  if (!row || row.label_removed_at || row.label_removal_attempted_at) return { data: false };
+  row.label_removal_attempted_at = sent;
+  return { data: true };
+}
+
+function workerFixture({ mayar = false, existingOrder = false, conflictingCity = false, echoAddress = "", repeat = false, createError = null } = {}) {
   const event = {
     page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
     classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
@@ -207,9 +218,10 @@ function workerFixture({ mayar = false, existingOrder = false, conflictingCity =
   if (conflictingCity) { tables.cities.push({ id: "misrata", name: "مصراتة .", is_active: true, mayar_zone_id: 7 }); tables.areas.push({ id: "misrata-city-area", city_id: "misrata", name: "مصراتة", is_active: true, mayar_subzone_id: 8 }); }
   let orderCalls = 0;
   const db = fakeDb(tables, async (method, args) => {
-    if (method === "adora_claim_echo") {
-      assert.deepEqual(args, { p_page: pageId, p_psid: psid });
-      if (event.state === "completed") return { data: [] };
+    if (method === "adora_reserve_label_removal") return reserveTestLabel(tables.adora_order_echo_inbox, args);
+    if (method === "adora_claim_echo_once") {
+      assert.deepEqual(args, { p_page: pageId, p_psid: psid, p_mid: "sale" });
+      if (event.state && event.state !== "received") return { data: [] };
       event.claim_token = "claim";
       event.state = "processing";
       return { data: [structuredClone(event)] };
@@ -227,6 +239,7 @@ function workerFixture({ mayar = false, existingOrder = false, conflictingCity =
     assert.equal(args.p_order.plan.cart[0].quantity, 2);
     assert.equal(args.p_order.plan.cart[0].variant_id, "variant");
     orderCalls++;
+    if (createError) return { error: { code: "P0001", message: createError } };
     event.order_id = "order";
     return { data: "order" };
   });
@@ -237,7 +250,7 @@ function workerFixture({ mayar = false, existingOrder = false, conflictingCity =
     address: mayar ? "بنغازي الليثي" : "طرابلس الفرناج",
     attached: [{ id: "11", page_label_name: "A1012" }, { id: "19", page_label_name: "A9000" }],
   });
-  return { db, ...graph, event, old, order, orderCalls: () => orderCalls };
+  return { db, ...graph, mid: event.mid, event, old, order, orderCalls: () => orderCalls };
 }
 
 test("the verified echo address wins over conflicting customer messages with the same customer phone", async () => {
@@ -265,7 +278,7 @@ test("repeat sales use historical contact with the current cart and the existing
   }
 });
 
-test("cancellation retries label cleanup, preserves unrelated labels, and stops after completion", async () => {
+test("cancellation keeps its purge outcome and stops after one failed label removal", async () => {
   const earlier = { page_id: pageId, psid, mid: "sale", sent_at: sent, classification: { kind: "candidate" },
     label_id: "14", label_code: "A1013", make_order_label_id: "12" };
   const event = { page_id: pageId, psid, mid: "cancel", sent_at: "2026-11-29T10:20:00Z",
@@ -274,10 +287,12 @@ test("cancellation retries label cleanup, preserves unrelated labels, and stops 
   const labels = new Set(["14", "12", "19"]);
   let deletions = 0;
   let reads = 0;
-  let failOnce = true;
+  let removals = 0;
+  const alerts = [];
   const db = fakeDb(tables, (method, args) => {
-    if (method === "adora_claim_echo") {
-      if (event.state === "completed") return { data: [] };
+    if (method === "adora_reserve_label_removal") return reserveTestLabel(tables.adora_order_echo_inbox, args);
+    if (method === "adora_claim_echo_once") {
+      if (event.state && event.state !== "received") return { data: [] };
       event.claim_token = "claim";
       return { data: [structuredClone(event)] };
     }
@@ -300,25 +315,24 @@ test("cancellation retries label cleanup, preserves unrelated labels, and stops 
     },
     async removeOrderLabel({ labelId, orderCode }) {
       assert.equal(orderCode, "A1013");
-      if (failOnce) {
-        failOnce = false;
-        throw Error("TEST_LABEL_FAILURE");
-      }
-      labels.delete(labelId);
+      removals++;
+      throw Error("TEST_LABEL_FAILURE");
     },
   };
-  const options = { db, graph, pageId, psid, createOrders: true, sendMayar: () => assert.fail("Mayar") };
-  assert.equal(await processNextEcho(options), true);
-  assert.equal(event.state, "retry");
+  const options = { db, graph, pageId, psid, mid: event.mid, createOrders: true,
+    notify: args => alerts.push(args), sendMayar: () => assert.fail("Mayar") };
   assert.equal(await processNextEcho(options), true);
   assert.equal(await processNextEcho(options), false);
-  assert.equal(event.state, "completed");
+  assert.equal(event.state, "review");
+  assert.equal(event.reason, "TEST_LABEL_FAILURE");
   assert.equal(deletions, 1);
   assert.equal(reads, 1);
-  assert.deepEqual([...labels], ["12", "19"]);
+  assert.equal(removals, 1);
+  assert.equal(alerts.length, 1);
+  assert.deepEqual([...labels], ["14", "12", "19"]);
 });
 
-test("A1059-style retry completes from the saved purge and removed code without contacting Meta or ERP mutation RPCs", async () => {
+test("legacy cancellation retry stays frozen without contacting Meta or ERP mutation RPCs", async () => {
   const result = { cancelledSaleMid: "sale", orderCode: "A1059", keepMakeOrder: false };
   const event = { page_id: pageId, psid, mid: "cancel", classification: { kind: "cancel" },
     state: "retry", failure_stage: "label_cleanup", reason: "LABEL_REMOVAL_NOT_VERIFIED", result };
@@ -326,18 +340,13 @@ test("A1059-style retry completes from the saved purge and removed code without 
     label_id: "14", label_code: "A1059", label_removed_at: sent, make_order_label_id: "12" };
   const originalSale = structuredClone(sale);
   const db = fakeDb({ adora_order_echo_inbox: [sale, event] }, method => {
-    assert.equal(method, "adora_claim_echo");
-    if (event.state === "completed") return { data: [] };
-    event.state = "processing";
-    event.claim_token = "claim";
-    return { data: [structuredClone(event)] };
+    assert.equal(method, "adora_claim_echo_once");
+    return { data: [] };
   });
-  const options = { db, pageId, psid, createOrders: true, graphFactory: () => assert.fail("no Meta calls") };
-  assert.equal(await processNextEcho(options), true);
+  const options = { db, pageId, psid, mid: event.mid, createOrders: true, graphFactory: () => assert.fail("no Meta calls") };
   assert.equal(await processNextEcho(options), false);
-  assert.equal(event.state, "completed");
-  assert.equal(event.failure_stage, null);
-  assert.equal(event.reason, null);
+  assert.equal(event.state, "retry");
+  assert.equal(event.reason, "LABEL_REMOVAL_NOT_VERIFIED");
   assert.deepEqual(event.result, result);
   assert.deepEqual(sale, originalSale);
 });
@@ -356,27 +365,33 @@ test("Tripoli creates once, verifies new label, then removes only the recorded o
   assert.deepEqual(fixture.calls.slice(posted + 1, deleted), [["GET", psid + "/custom_labels"], ["GET", psid + "/custom_labels"]]);
 });
 
-test("Mayar uncertain outcome stops before labeling, then resumes with the confirmed carrier code", async () => {
-  const fixture = workerFixture({ mayar: true, existingOrder: true });
-  let attempts = 0;
-  const options = {
-    ...fixture, pageId, psid, createOrders: true,
-    async sendMayar() {
-      if (++attempts === 1) throw Error("MAYAR_RECONCILIATION_REQUIRED");
-      fixture.order.mayar_shipment_code = "765432";
-      return "765432";
-    },
-  };
-  await processNextEcho(options);
-  assert.equal(fixture.event.state, "retry");
-  assert.equal(fixture.event.failure_stage, "shipment");
-  assert.equal(fixture.event.reason, "MAYAR_RECONCILIATION_REQUIRED");
-  assert.equal(fixture.labels.some((label) => label.page_label_name === "765432"), false);
-  await processNextEcho(options);
-  assert.equal(fixture.orderCalls(), 0);
-  assert.equal(fixture.event.state, "completed");
-  assert.ok(fixture.event.shipment_confirmed_at);
-  assert.equal(fixture.event.label_code, "765432");
+test("Mayar shipment or persistence failures end in review and notify once", async () => {
+  for (const [stage, reason] of [
+    ["shipment", "MAYAR_DISPATCH_ALREADY_ATTEMPTED"],
+    ["shipment_persistence", "MAYAR_CODE_SAVE_FAILED"],
+  ]) {
+    const fixture = workerFixture({ mayar: true });
+    let attempts = 0;
+    const alerts = [];
+    const options = {
+      ...fixture, pageId, psid, createOrders: true, notify: alert => alerts.push(alert),
+      async sendMayar({ onStep }) {
+        attempts++;
+        onStep(stage);
+        throw Error(reason);
+      },
+    };
+    assert.equal(await processNextEcho(options), true);
+    assert.equal(await processNextEcho(options), false);
+    assert.equal(fixture.event.state, "review");
+    assert.equal(fixture.event.failure_stage, stage);
+    assert.equal(fixture.event.reason, reason);
+    assert.equal(fixture.event.shipment_confirmed_at, undefined);
+    assert.deepEqual(alerts, [{ mid: "sale", stage, reason }]);
+    assert.equal(attempts, 1);
+    assert.equal(fixture.orderCalls(), 1);
+    assert.ok(fixture.calls.every(([method]) => method === "GET"));
+  }
 });
 
 test("cleanup waits 20 days after completion and retains MID and unrelated labels", async () => {
@@ -407,19 +422,64 @@ test("maintenance does not revisit a removed order code even when a legacy make 
   assert.equal(fixture.event.label_removed_at, sent);
 });
 
-test("maintenance with no saved event never initializes Graph", async () => {
-  const db = fakeDb({ adora_order_echo_inbox: [] }, async (method) => {
-    assert.equal(method, "adora_claim_echo");
-    return { data: [] };
-  });
-  const graph = new Proxy({}, { get() { assert.fail("maintenance must not scan Meta"); } });
+test("daily cleanup reserves a failed removal once across concurrent runs and the following day", async () => {
+  const fixture = workerFixture();
+  await processNextEcho({ ...fixture, pageId, psid, createOrders: true, actor: "actor" });
+  fixture.event.orders = { status: "delivered" };
+  fixture.event.completed_seen_at = "2026-11-01T00:00:00Z";
+  let removals = 0;
+  const alerts = [];
+  const options = { ...fixture, pageId, psid, now: new Date("2026-11-21T00:00:00Z"),
+    notify: alert => alerts.push(alert),
+    graph: { ...fixture.graph, async removeOrderLabel() { removals++; throw Error("GRAPH_ERROR_503_1"); } },
+  };
+  await Promise.all([cleanCompletedEchoLabels(options), cleanCompletedEchoLabels(options)]);
+  await cleanCompletedEchoLabels({ ...options, now: new Date("2026-11-22T00:00:00Z") });
+  assert.equal(removals, 1);
+  assert.equal(fixture.event.label_removed_at, undefined);
+  assert.equal(fixture.event.reason, "GRAPH_ERROR_503_1");
+  assert.deepEqual(alerts, [{ mid: "sale", stage: "label_cleanup", reason: "GRAPH_ERROR_503_1" }]);
+});
+
+test("validation, ERP insertion, label creation and label attachment each end after one notified failure", async () => {
+  for (const stage of ["preview_contact", "order", "label_create", "label_attach"]) {
+    const fixture = workerFixture({ conflictingCity: stage === "preview_contact",
+      createError: stage === "order" ? "FIXTURE_CREATE_FAILED" : null });
+    const alerts = [];
+    let labelAttempts = 0;
+    const options = { ...fixture, pageId, psid, createOrders: true, actor: "actor",
+      notify: alert => alerts.push(alert),
+      graph: { ...fixture.graph, async ensureOrderLabel({ onStep }) {
+        labelAttempts++;
+        onStep(stage);
+        throw Error("GRAPH_ERROR_503_1");
+      } },
+    };
+    assert.equal(await processNextEcho(options), true);
+    assert.equal(await processNextEcho(options), false);
+    assert.equal(fixture.event.state, "review");
+    assert.equal(fixture.event.failure_stage, stage);
+    assert.equal(alerts.length, 1);
+    assert.equal(labelAttempts, stage.startsWith("label_") ? 1 : 0);
+  }
+});
+
+test("only the authenticated daily route can request due-label cleanup and no idle path claims events", async () => {
+  const db = fakeDb({ adora_order_echo_inbox: [] }, () => assert.fail("no RPC when nothing is due"));
+  let cleanups = 0;
   const webhook = createEchoWebhook({
-    pageId, psid, maintenanceToken: "fixture-only",
-    process: () => processNextEcho({ db, graphFactory: () => assert.fail("empty inbox"), pageId, psid }),
-    cleanup: () => cleanCompletedEchoLabels({ db, graph, pageId, psid }),
+    pageId, psid, appSecret, maintenanceToken: "fixture-only",
+    process: () => assert.fail("no order or notification polling"),
+    cleanup: () => {
+      cleanups++;
+      return cleanCompletedEchoLabels({ db, graphFactory: () => assert.fail("no Graph on empty cleanup"), pageId, psid });
+    },
   });
-  const response = await webhook(new Request(url, { method: "POST", headers: { authorization: "Bearer fixture-only" } }));
-  assert.equal(response.status, 204);
+  const request = target => new Request(target, { method: "POST", headers: { authorization: "Bearer fixture-only" } });
+  assert.equal((await webhook(request(url))).status, 403);
+  assert.equal(cleanups, 0);
+  assert.equal((await webhook(request(url + "?task=label-retention"))).status, 204);
+  assert.equal(cleanups, 1);
 });
 
 test("preview mode reads the targeted conversation without orders, shipments, or labels", async () => {
@@ -463,7 +523,7 @@ test("private-only operation creates private Tripoli orders and blocks Mayar bef
   }
 });
 
-test("recovery upgrades a legacy classification from the original Meta MID before creating", async () => {
+test("a newly accepted classification can be verified against its Meta MID before creating", async () => {
   const fixture = workerFixture();
   fixture.event.classification = { kind: "review", reason: "AMBIGUOUS_SALE_FORMAT" };
   await processNextEcho({ ...fixture, pageId, psid, createOrders: true, privateTripoliOnly: true });
@@ -473,7 +533,7 @@ test("recovery upgrades a legacy classification from the original Meta MID befor
   assert.equal(fixture.orderCalls(), 1);
 });
 
-test("a failed old-label removal resumes without creating the order or sending the shipment again", async () => {
+test("a failed old-label removal ends without creating the order or shipment again", async () => {
   const fixture = workerFixture({ mayar: true, existingOrder: true });
   let shipments = 0;
   let removals = 0;
@@ -496,7 +556,8 @@ test("a failed old-label removal resumes without creating the order or sending t
   assert.equal(fixture.event.failure_stage, "old_label");
   assert.equal(fixture.event.label_code, "765432");
   await processNextEcho(options);
-  assert.equal(fixture.event.state, "completed");
+  assert.equal(fixture.event.state, "review");
+  assert.equal(removals, 1);
   assert.equal(shipments, 1);
   assert.equal(fixture.orderCalls(), 0);
   assert.equal(fixture.calls.filter(([method]) => method === "POST").length, 1);

@@ -1,7 +1,6 @@
 ﻿import { test } from "node:test";
 import assert from "node:assert/strict";
-import { drainAdoraTelegramAlert, formatAdoraTelegramAlert, sendAdoraTelegramMessage } from "../supabase/functions/_shared/adoraTelegram.mjs";
-import { createEchoWebhook } from "../supabase/functions/_shared/adoraOrderWebhook.mjs";
+import { notifyAdoraFailure, formatAdoraTelegramAlert, sendAdoraTelegramMessage } from "../supabase/functions/_shared/adoraTelegram.mjs";
 import { createGraphClient } from "../supabase/functions/_shared/adoraOrderGraph.mjs";
 
 const config = { token: "123:fixture", chatId: "-42", message: "تنبيه تجريبي" };
@@ -35,14 +34,13 @@ test("uses direct sendMessage and returns only safe delivery fields", async () =
   assert.deepEqual(result, { state: "sent", messageId: 7 });
 });
 
-test("keeps Telegram delays and confirmed temporary rejections separate from the order worker", async () => {
-  for (const [status, payload, delay] of [
-    [429, { ok: false, error_code: 429, parameters: { retry_after: 81 } }, 81],
-    [503, { ok: false, description: "private upstream response" }, 30],
+test("Telegram throttling and temporary errors produce terminal results", async () => {
+  for (const [status, payload, code] of [
+    [429, { ok: false, error_code: 429, parameters: { retry_after: 81 } }, "TELEGRAM_RATE_LIMIT"],
+    [503, { ok: false, description: "private upstream response" }, "TELEGRAM_TEMPORARY_REJECTION"],
   ]) {
     const result = await sendAdoraTelegramMessage({ ...config, fetchImpl: async () => Response.json(payload, { status }) });
-    assert.equal(result.state, "retry");
-    assert.equal(result.retryAfterSeconds, delay);
+    assert.deepEqual(result, { state: "rejected", code });
     assert.doesNotMatch(JSON.stringify(result), /upstream/);
   }
 });
@@ -80,34 +78,18 @@ test("alert categories cover processing failures and omit untrusted values", () 
   }
 });
 
-test("maintenance drains alerts while the order inbox is idle and isolates a delivery failure", async () => {
-  const background = [];
-  let cleanupCalls = 0;
-  let alertCalls = 0;
-  const webhook = createEchoWebhook({
-    maintenanceToken: "maintenance-fixture",
-    process: async () => false,
-    cleanup: async () => { cleanupCalls++; },
-    defer: (promise) => background.push(promise),
-    drainAlerts: async () => { alertCalls++; throw Error("sensitive details"); },
-  });
-  const response = await webhook(new Request("https://example.test", {
-    method: "POST", headers: { Authorization: "Bearer maintenance-fixture" },
-  }));
-  assert.equal(response.status, 204);
-  await Promise.all(background);
-  assert.equal(alertCalls, 1);
-  assert.equal(cleanupCalls, 1);
-});
-
-test("dispatcher saves throttling on the alert alone, guarded by the original claim", async () => {
+test("dispatcher attempts an exact alert once and records throttling as terminal", async () => {
   const filters = [];
   let patch;
+  let claimed = false;
+  let sends = 0;
   const chain = { eq(key, value) { filters.push([key, value]); return chain; } };
   const db = {
     async rpc(name, scope) {
-      assert.equal(name, "adora_claim_telegram_alert");
-      assert.deepEqual(scope, { p_page: "page", p_psid: "pilot" });
+      assert.equal(name, "adora_claim_telegram_alert_once");
+      assert.deepEqual(scope, { p_page: "page", p_psid: "pilot", p_mid: "sale", p_stage: "preview_contact", p_reason: "MISSING_CITY" });
+      if (claimed) return { data: [] };
+      claimed = true;
       return { data: [{ id: "alert", claim_token: "claim", attempts: 1, reason: "MISSING_CITY" }] };
     },
     from(name) {
@@ -115,20 +97,24 @@ test("dispatcher saves throttling on the alert alone, guarded by the original cl
       return { update(values) { patch = values; return chain; } };
     },
   };
-  assert.equal(await drainAdoraTelegramAlert({
-    db, pageId: "page", psid: "pilot", ...config,
+  const options = {
+    db, pageId: "page", psid: "pilot", mid: "sale", stage: "preview_contact", reason: "MISSING_CITY", ...config,
     readCustomerName: async (scope) => {
       assert.deepEqual(scope, { pageId: "page", psid: "pilot" });
       throw Error("private Meta lookup details");
     },
     fetchImpl: async (_url, options) => {
+      sends++;
       assert.match(JSON.parse(options.body).text, /اسم الزبونة: غير متاح/);
       return Response.json({ ok: false, parameters: { retry_after: 99 } }, { status: 429 });
     },
-  }), true);
-  assert.equal(patch.status, "retry");
-  assert.equal(patch.due_at, patch.rate_limited_until);
-  assert.ok(Date.parse(patch.due_at) - Date.now() > 98000);
+  };
+  assert.equal(await notifyAdoraFailure(options), true);
+  assert.equal(await notifyAdoraFailure(options), false);
+  assert.equal(sends, 1);
+  assert.equal(patch.status, "rejected");
+  assert.equal(patch.last_error, "TELEGRAM_RATE_LIMIT");
+  assert.equal(patch.due_at, undefined);
   assert.deepEqual(filters.at(-1), ["claim_token", "claim"]);
 });
 

@@ -32,6 +32,10 @@ const stages = {
   order: "تعذّر إتمام إنشاء الطلب في ERP.",
   order_read: "تعذّر التحقق من الطلب في ERP.",
   shipment: "تعذّر إتمام إرسال الطلب إلى المعيار.",
+  shipment_persistence: "تعذّر حفظ كود الشحنة في ERP.",
+  shipment_accounting: "تعذّر تسجيل قيد شحن المعيار.",
+  shipment_confirmation: "تعذّر حفظ تأكيد الشحنة في سجل Adora.",
+  cancel_order: "تعذّر إتمام إلغاء الطلب.",
   label_create: "تعذّر إنشاء التسمية في Meta.",
   label_attach: "تعذّر إضافة التسمية إلى المحادثة.",
   label_verify: "تعذّر التحقق من التسمية في Meta.",
@@ -46,7 +50,7 @@ export function formatAdoraTelegramAlert({ reason, stage, sentAt, classification
   const lines = ["تنبيه Adora", explanation];
   const displayName = typeof customerName === "string" ? customerName.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 200) : "";
   lines.push(`اسم الزبونة: ${displayName || "غير متاح"}`);
-  if (knownReason) lines.push(`رمز المشكلة: ${reason}`);
+  if (/^[A-Z][A-Z0-9_]{0,199}$/.test(reason ?? "")) lines.push(`رمز المشكلة: ${reason}`);
 
   const time = Date.parse(sentAt ?? "");
   if (Number.isFinite(time)) lines.push(`وقت الطلب بتوقيت ليبيا: ${localTime.format(time)}`);
@@ -94,11 +98,10 @@ export async function sendAdoraTelegramMessage({ token, chatId, message, fetchIm
     return { state: "sent", messageId: payload.result.message_id };
   }
   if (response.status === 429 || (payload?.ok === false && payload.error_code === 429)) {
-    const rawDelay = payload?.parameters?.retry_after;
-    return { state: "retry", code: "TELEGRAM_RATE_LIMIT", retryAfterSeconds: Number.isSafeInteger(rawDelay) && rawDelay > 0 ? rawDelay : 30 };
+    return { state: "rejected", code: "TELEGRAM_RATE_LIMIT" };
   }
   if (payload?.ok === false && response.status >= 500) {
-    return { state: "retry", code: "TELEGRAM_TEMPORARY_REJECTION", retryAfterSeconds: 30 };
+    return { state: "rejected", code: "TELEGRAM_TEMPORARY_REJECTION" };
   }
   if (response.status >= 400 && response.status < 500) {
     return { state: "rejected", code: "TELEGRAM_REQUEST_REJECTED" };
@@ -106,9 +109,10 @@ export async function sendAdoraTelegramMessage({ token, chatId, message, fetchIm
   return { state: "unknown", code: "TELEGRAM_DELIVERY_UNKNOWN" };
 }
 
-export async function drainAdoraTelegramAlert({ db, pageId, psid, token, chatId, fetchImpl = fetch, readCustomerName = null }) {
-  if (!token || !chatId) return false;
-  const { data, error } = await db.rpc("adora_claim_telegram_alert", { p_page: pageId, p_psid: psid });
+export async function notifyAdoraFailure({ db, pageId, psid, mid, stage, reason, token, chatId, fetchImpl = fetch, readCustomerName = null }) {
+  const { data, error } = await db.rpc("adora_claim_telegram_alert_once", {
+    p_page: pageId, p_psid: psid, p_mid: mid, p_stage: stage, p_reason: reason,
+  });
   if (error) throw Error("ADORA_TELEGRAM_CLAIM_FAILED");
   const alert = data?.[0];
   if (!alert) return false;
@@ -131,10 +135,6 @@ export async function drainAdoraTelegramAlert({ db, pageId, psid, token, chatId,
   if (result.state === "sent") {
     update.sent_at = new Date(now).toISOString();
     update.telegram_message_id = result.messageId;
-  } else if (result.state === "retry") {
-    const delay = Math.max(result.retryAfterSeconds, Math.min(3600, 30 * 2 ** Math.max(0, alert.attempts - 1)));
-    update.due_at = new Date(now + delay * 1000).toISOString();
-    if (result.code === "TELEGRAM_RATE_LIMIT") update.rate_limited_until = update.due_at;
   }
   // A stale worker must not update a newer claim.
   const saved = await db.from("adora_telegram_outbox").update(update)

@@ -27,9 +27,24 @@ function currentEvent(query, event) {
   return pilotRows(query, event).eq("mid", event.mid).eq("claim_token", event.claim_token);
 }
 
-export async function processNextEcho({ db, graph = null, graphFactory = null, pageId, psid, createOrders = false, actor, sendMayar, privateTripoliOnly = false }) {
-  const [event] = await read(db.rpc("adora_claim_echo", { p_page: pageId, p_psid: psid }), "CLAIM_FAILED");
+async function notifyFailure(notify, mid, stage, reason) {
+  try { await notify({ mid, stage, reason }); }
+  catch { console.error("ADORA_TELEGRAM_RECORD_FAILED"); }
+}
+
+async function reserveRemoval(db, scope, mid) {
+  return read(db.rpc("adora_reserve_label_removal", {
+    p_page: scope.page_id, p_psid: scope.psid, p_mid: mid,
+  }), "LABEL_REMOVAL_RESERVATION_FAILED");
+}
+
+export async function processNextEcho({ db, graph = null, graphFactory = null, pageId, psid, mid, createOrders = false, actor, sendMayar, privateTripoliOnly = false, notify = async () => {} }) {
+  const [event] = await read(db.rpc("adora_claim_echo_once", { p_page: pageId, p_psid: psid, p_mid: mid }), "CLAIM_FAILED");
   if (!event) return false;
+  if (event.state === "review") {
+    await notifyFailure(notify, event.mid, event.failure_stage, event.reason);
+    return true;
+  }
 
   async function save(values) {
     await read(currentEvent(db.from(INBOX).update(values), event).select("mid").single(), "EVENT_UPDATE_FAILED");
@@ -40,6 +55,7 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
       state, reason, failure_stage: stage, claim_token: null, finished_at: new Date().toISOString(),
       ...(result === undefined ? {} : { result }),
     });
+    if (state === "review" && reason) await notifyFailure(notify, event.mid, stage, reason);
   }
 
   let stage = "configuration";
@@ -87,13 +103,17 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
         .eq("mid", result.cancelledSaleMid).eq("state", "purged").single(), "CANCELLED_SALE_READ_FAILED");
       if (sale.label_id && !sale.label_removed_at) {
         if (!createOrders) {
-          await finish("retry", "LIVE_PROCESSING_DISABLED", stage);
+          await finish("review", "LIVE_PROCESSING_DISABLED", stage);
           return true;
         }
         graphClient ??= graphFactory();
         if (event.result?.cancelledSaleMid &&
             (await graphClient.request("me", { fields: "id" })).id !== event.page_id) {
           throw Error("META_TOKEN_PAGE_MISMATCH");
+        }
+        if (!await reserveRemoval(db, event, sale.mid)) {
+          await finish("review", "LABEL_REMOVAL_ALREADY_ATTEMPTED", stage);
+          return true;
         }
         await graphClient.removeOrderLabel({ psid, labelId: sale.label_id, orderCode: sale.label_code });
         await read(pilotRows(db.from(INBOX).update({ label_removed_at: new Date().toISOString() }), event)
@@ -138,7 +158,7 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
     stage = "page_identity";
     if ((await graphClient.request("me", { fields: "id" })).id !== event.page_id) throw Error("META_TOKEN_PAGE_MISMATCH");
     if (!createOrders) {
-      await finish("retry", "LIVE_PROCESSING_DISABLED", stage);
+      await finish("review", "LIVE_PROCESSING_DISABLED", stage);
       return true;
     }
 
@@ -154,8 +174,9 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
     }
     if (!order.courier_id && !event.shipment_confirmed_at) {
       stage = "shipment";
-      // ERP owns the single-dispatch gate and retries its own idempotent shipping expense.
-      labelCode = await sendMayar({ orderCode: order.order_code, claim: event.claim_token });
+      labelCode = await sendMayar({ orderCode: order.order_code, claim: event.claim_token,
+        onStep: (step) => { stage = step; } });
+      stage = "shipment_confirmation";
       await save({ shipment_confirmed_at: new Date().toISOString() });
     } else if (!order.courier_id) {
       labelCode = order.mayar_shipment_code || order.mayar_code;
@@ -191,8 +212,10 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
       stage = "old_label";
       const previous = await read(pilotRows(db.from(INBOX).select("mid,label_id,label_code"), event)
         .lt("sent_at", event.sent_at).not("label_id", "is", null).is("label_removed_at", null)
+        .is("label_removal_attempted_at", null)
         .limit(100), "LABEL_HISTORY_FAILED");
       for (const old of previous) {
+        if (!await reserveRemoval(db, event, old.mid)) continue;
         if (old.label_id !== labelId) {
           await graphClient.removeOrderLabel({ psid, labelId: old.label_id, orderCode: old.label_code });
         }
@@ -203,36 +226,42 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
 
     await finish("completed", null, null, { previewOnly: false });
   } catch (error) {
-    await finish("retry", failureReason(error), stage);
+    await finish("review", failureReason(error), stage);
   }
   return true;
 }
 
-export async function cleanCompletedEchoLabels({ db, graph, pageId, psid, now = new Date() }) {
+export async function cleanCompletedEchoLabels({ db, graph, graphFactory, pageId, psid, now = new Date(), notify = async () => {} }) {
   const scope = { page_id: pageId, psid };
-  const columns = "mid,label_id,label_code,completed_seen_at";
+  const columns = "mid,label_id,label_code";
   const completed = await read(pilotRows(db.from(INBOX).select(columns + ",orders!inner(status)"), scope)
     .eq("orders.status", "delivered").eq("state", "completed").not("label_id", "is", null)
-    .is("label_removed_at", null)
-    .order("completed_seen_at", { nullsFirst: true }).limit(100), "CLEANUP_READ_FAILED");
+    .is("label_removed_at", null).is("label_removal_attempted_at", null)
+    .lte("completed_seen_at", new Date(now.getTime() - 20 * 86400000).toISOString())
+    .order("completed_seen_at").limit(100), "CLEANUP_READ_FAILED");
   const purged = await read(pilotRows(db.from(INBOX).select(columns), scope)
     .eq("state", "purged").not("label_id", "is", null).is("label_removed_at", null)
+    .is("label_removal_attempted_at", null)
     .limit(100), "PURGED_LABEL_READ_FAILED");
-  const events = [...completed, ...purged.map(event => ({ ...event, purged: true }))];
+  const events = [...completed, ...purged];
   if (!events.length) return;
-  if ((await graph.request("me", { fields: "id" })).id !== pageId) throw Error("META_TOKEN_PAGE_MISMATCH");
+  let verifiedPage = false;
 
   for (const event of events) {
     const update = (values) => pilotRows(db.from(INBOX).update(values), scope).eq("mid", event.mid);
-    if (!event.purged && !event.completed_seen_at) {
-      await read(update({ completed_seen_at: now.toISOString() }).is("completed_seen_at", null), "COMPLETION_UPDATE_FAILED");
-    } else if (event.purged || now.getTime() - Date.parse(event.completed_seen_at) >= 20 * 86400000) {
+    if (await reserveRemoval(db, scope, event.mid)) {
       try {
+        graph ??= graphFactory();
+        if (!verifiedPage) {
+          if ((await graph.request("me", { fields: "id" })).id !== pageId) throw Error("META_TOKEN_PAGE_MISMATCH");
+          verifiedPage = true;
+        }
         await graph.removeOrderLabel({ psid, labelId: event.label_id, orderCode: event.label_code });
         await read(update({ label_removed_at: now.toISOString() }), "CLEANUP_UPDATE_FAILED");
-        await read(update({ failure_stage: null, reason: null }), "CLEANUP_UPDATE_FAILED");
       } catch (error) {
-        await read(update({ failure_stage: "label_cleanup", reason: failureReason(error) }), "CLEANUP_FAILURE_UPDATE_FAILED");
+        const reason = failureReason(error);
+        await read(update({ failure_stage: "label_cleanup", reason }), "CLEANUP_FAILURE_UPDATE_FAILED");
+        await notifyFailure(notify, event.mid, "label_cleanup", reason);
       }
     }
   }

@@ -26,7 +26,7 @@ test("Mayar recovery searches the existing API by exact ERP reference using a re
   assert.equal(carrier.mock.callCount(), 4);
 });
 
-test("ERP dispatch issues one carrier mutation under concurrent sends and recovers a lost response", async (t) => {
+test("ERP dispatch permits one carrier mutation and never searches after a lost response", async (t) => {
   const { registerHooks } = await import("node:module");
   const order = {
     id: "order", order_code: "A1013", store_id: "store", status: "new", adora_echo_managed: true,
@@ -37,7 +37,6 @@ test("ERP dispatch issues one carrier mutation under concurrent sends and recove
   const event = { order_id: order.id, claim_token: claim, state: "processing", shipment_started_at: null };
   const expenseKeys = new Set();
   let mutations = 0;
-  let providerShipment = null;
 
   const admin = {
     from(table) {
@@ -69,7 +68,6 @@ test("ERP dispatch issues one carrier mutation under concurrent sends and recove
     },
   };
 
-  let lookupVisible = false;
   globalThis.adoraRouteFixture = {
     admin,
     async login() { return { token: "stub" }; },
@@ -79,13 +77,9 @@ test("ERP dispatch issues one carrier mutation under concurrent sends and recove
       assert.equal(shipment.shippingIncluded, true);
       assert.equal(shipment.price, 0);
       assert.equal(shipment.piecesCount, 2);
-      providerShipment = { id: 51, code: "a1234567", trackingUrl: null };
       throw Error("response lost");
     },
-    async find(_token, reference) {
-      assert.equal(reference, "A1013");
-      return lookupVisible ? providerShipment : null;
-    },
+    async find() { assert.fail("automatic reconciliation is disabled"); },
   };
   const mockModule = (source) => "data:text/javascript," + encodeURIComponent(source);
   const moduleHooks = registerHooks({
@@ -121,12 +115,10 @@ test("ERP dispatch issues one carrier mutation under concurrent sends and recove
   assert.equal((await POST(request())).status, 409);
   assert.equal(mutations, 1);
 
-  lookupVisible = true;
-  const recovered = await POST(request());
-  assert.equal(recovered.status, 200);
-  assert.equal((await recovered.json()).mayar_shipment_code, "a1234567");
-  assert.equal((await POST(request())).status, 200);
-  assert.equal(order.mayar_shipment_code, "a1234567");
+  const duplicate = await POST(request());
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).reason, "MAYAR_DISPATCH_ALREADY_ATTEMPTED");
+  assert.equal(order.mayar_shipment_code, undefined);
   assert.equal(mutations, 1);
-  assert.equal(expenseKeys.size, 1);
+  assert.equal(expenseKeys.size, 0);
 });
