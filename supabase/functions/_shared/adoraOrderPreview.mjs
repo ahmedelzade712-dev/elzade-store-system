@@ -1,6 +1,6 @@
 /** Read-only pilot. Only writes diagnostic state to the dedicated intake table via its caller. Never creates orders, shipments, or labels. */
 import { classifySaleText } from "./adoraOrderIntake.mjs";
-import { currentSaleMessages, extractContact } from "./adoraOrderContact.mjs";
+import { currentSaleMessages, extractContact, extractContactWithHistory } from "./adoraOrderContact.mjs";
 import { shippingRate, planAmounts } from "./adoraOrderPricing.mjs";
 function review(reason){return {state:"review",reason,result:null};}
 export async function prepareSalePreview({db,graph,event,includeOrder=false,onStep=()=>{},onClassification=async()=>{},privateTripoliOnly=false}){
@@ -31,9 +31,12 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
  const [cities,areas]=await Promise.all([data(db.from("cities").select("id,name,is_active,mayar_zone_id").eq("is_active",true).limit(1000)),data(db.from("areas").select("id,city_id,name,is_active,mayar_subzone_id").eq("is_active",true).limit(1000))]);
  onStep("preview_contact");
  if(!Array.isArray(cities)||!Array.isArray(areas)||cities.length>=1000||areas.length>=1000)return review("DESTINATION_CATALOG_INCOMPLETE");
- let contact=extractContact({messages:window.messages,psid:event.psid,cities,areas,addressText:classification.addressText});
+ let contact=await extractContactWithHistory({
+  messages:window.messages,psid:event.psid,pageId:event.page_id,cities,areas,addressText:classification.addressText,
+  previousSaleAt,sentAt:anchor.created_time,olderMessages:history.olderMessages?.()??history.messages,
+ });
  let contactSource=null;
- if(contact.reason==="AMBIGUOUS_CITY"&&!contact.fromEcho){
+ if(contact.reason==="AMBIGUOUS_CITY"&&!contact.fromEcho&&!contact.fromHistory){
   const latest=window.messages.at(-1);
   const lastContact=extractContact({messages:latest?[latest]:[],psid:event.psid,cities,areas});
   const details={

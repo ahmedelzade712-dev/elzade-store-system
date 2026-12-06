@@ -42,18 +42,28 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(!res.ok||j?.error)throw Error("GRAPH_ERROR_"+res.status+"_"+(Number.isInteger(j?.error?.code)?j.error.code:"UNKNOWN"));
   return j;
  }
+ function nextCursor(page,seen){
+  const next=page.paging?.cursors?.after;
+  if(typeof next!=="string"||!next||seen.has(next))throw Error("GRAPH_PAGINATION_INVALID");
+  seen.add(next);
+  return next;
+ }
  async function readPages(path,params,{maxPages=10,stop,signal}={}){
   let after=null;const seen=new Set(),out=[];
   for(let i=0;i<maxPages;i++){
    const r=await request(path,{...params,after},"GET",signal);
    if(!Array.isArray(r?.data))throw Error("GRAPH_DATA_MISSING");
    out.push(...r.data);
-   if(stop?.(out)||!r.paging?.next)return {data:out,complete:true};
-   const next=r.paging?.cursors?.after;
-   if(typeof next!=="string"||!next||seen.has(next))throw Error("GRAPH_PAGINATION_INVALID");
-   seen.add(next);after=next;
+   const stopped=stop?.(out);
+   if(!r.paging?.next||stopped)return {data:out,complete:true,remainder:stopped&&r.paging?.next?{page:r,seen}:null};
+   after=nextCursor(r,seen);
   }
   return {data:out,complete:false};
+ }
+ function messageTimes(rows,previous=Infinity){
+  const times=rows.map(row=>Date.parse(row.created_time));
+  if(times.some((time,index)=>!Number.isFinite(time)||time>(index?times[index-1]:previous)))throw Error("MESSAGE_ORDER_NOT_VERIFIED");
+  return times;
  }
  async function findConversation(pageId,psid,signal){
   if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||pageId===psid)throw Error("INVALID_CONVERSATION_REQUEST");
@@ -84,9 +94,10 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   const boundary=previousSaleAt?Date.parse(previousSaleAt):null;
   if(boundary!==null&&!Number.isFinite(boundary))throw Error("INVALID_SALE_BOUNDARY");
   onStep("preview_meta_messages");
-  const messages=await readPages(thread.id+"/messages",{fields:"id,from,message,created_time",limit:100},{maxPages:10,stop:(rows)=>{
-   const ts=rows.map(x=>Date.parse(x.created_time));
-   if(ts.some(x=>!Number.isFinite(x))||ts.some((x,i)=>i>0&&x>ts[i-1]))throw Error("MESSAGE_ORDER_NOT_VERIFIED");
+  const path=thread.id+"/messages";
+  const params={fields:"id,from,message,created_time",limit:100};
+  const messages=await readPages(path,params,{maxPages:10,stop:(rows)=>{
+   const ts=messageTimes(rows);
    const anchorIndex=rows.findIndex(x=>x.id===mid&&x.from?.id===pageId);
    if(anchorIndex<0)return false;
    if(boundary!==null)return ts.some(x=>x<boundary);
@@ -95,7 +106,23 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   }});
   if(!messages.complete)throw Error("SALE_HISTORY_LIMIT");
   if(!messages.data.some(x=>x.id===mid&&x.from?.id===pageId))throw Error("SALE_MID_NOT_VERIFIED");
-  return {conversationId:thread.id,customerName,messages:messages.data,historyComplete:true};
+  async function* olderMessages(){
+   yield* messages.data;
+   if(!messages.remainder)return;
+   const {seen}=messages.remainder;
+   let page=messages.remainder.page;
+   let previous=Date.parse(messages.data.at(-1)?.created_time);
+   const signal=AbortSignal.timeout(20000);
+   for(let i=0;i<10;i++){
+    page=await request(path,{...params,after:nextCursor(page,seen)},"GET",signal);
+    if(!Array.isArray(page?.data))throw Error("GRAPH_DATA_MISSING");
+    previous=messageTimes(page.data,previous).at(-1)??previous;
+    yield* page.data;
+    if(!page.paging?.next)return;
+   }
+   throw Error("CONTACT_HISTORY_LIMIT");
+  }
+  return {conversationId:thread.id,customerName,messages:messages.data,historyComplete:true,olderMessages};
  }
  async function readLabels(psid){
   const r=await readPages(psid+"/custom_labels",{fields:"id,page_label_name",limit:100},{maxPages:20});

@@ -140,7 +140,7 @@ function fakeDb(tables, rpc) {
   };
 }
 
-function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [], conflictingCity = false, secondPhone = false } = {}) {
+function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [], conflictingCity = false, secondPhone = false, repeat = false } = {}) {
   const calls = [];
   const labels = [{ id: "12", page_label_name: "make order" }, ...attached];
   const pageLabels = [{ id: "14", page_label_name: "A1013" }, { id: "15", page_label_name: "765432" }];
@@ -159,10 +159,10 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
         return Response.json({ data: [
           { id: "sale", created_time: sent, from: { id: pageId }, message: text },
           ...(secondPhone ? [{ id: "second-phone", created_time: "2026-11-29T10:12:30Z", from: { id: psid }, message: "0923456789" }] : []),
-          { id: "current", created_time: "2026-11-29T10:12:00Z", from: { id: psid }, message: "0912345678 " + address },
+          { id: "current", created_time: "2026-11-29T10:12:00Z", from: { id: psid }, message: repeat ? "تمام" : "0912345678 " + address },
           ...(conflictingCity ? [{ id: "earlier-address", created_time: "2026-11-29T10:11:00Z", from: { id: psid }, message: "مصراتة" }] : []),
           { id: "previous-sale", created_time: "2026-11-20T10:15:00Z", from: { id: pageId }, message: "الاجمالي 115 د بتوصيل غدوا توصلك\nD01/m" },
-          { id: "old", created_time: "2026-11-20T10:12:00Z", from: { id: psid }, message: "0944444444 مصراتة" },
+          { id: "old", created_time: "2026-11-20T10:12:00Z", from: { id: psid }, message: repeat ? "0912345678 " + address : "0944444444 مصراتة" },
         ] });
       }
       if (path === psid + "/custom_labels") return Response.json({ data: labels });
@@ -185,7 +185,7 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
   return { graph, labels, calls };
 }
 
-function workerFixture({ mayar = false, existingOrder = false, conflictingCity = false, echoAddress = "" } = {}) {
+function workerFixture({ mayar = false, existingOrder = false, conflictingCity = false, echoAddress = "", repeat = false } = {}) {
   const event = {
     page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
     classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
@@ -225,13 +225,14 @@ function workerFixture({ mayar = false, existingOrder = false, conflictingCity =
     assert.equal(args.p_order.plan.bankTransferAmount, mayar ? 200 : 0);
     assert.equal(args.p_order.customerName, "Test customer");
     assert.equal(args.p_order.plan.cart[0].quantity, 2);
+    assert.equal(args.p_order.plan.cart[0].variant_id, "variant");
     orderCalls++;
     event.order_id = "order";
     return { data: "order" };
   });
 
   const graph = graphFixture({
-    conflictingCity, secondPhone: Boolean(echoAddress),
+    conflictingCity, secondPhone: Boolean(echoAddress), repeat,
     text: mayar ? "الإجمالي 25 دينار\nD01/xl/2" : candidateText + echoAddress,
     address: mayar ? "بنغازي الليثي" : "طرابلس الفرناج",
     attached: [{ id: "11", page_label_name: "A1012" }, { id: "19", page_label_name: "A9000" }],
@@ -244,6 +245,24 @@ test("the verified echo address wins over conflicting customer messages with the
   await processNextEcho({ ...fixture, pageId, psid, createOrders: true, actor: "actor" });
   assert.equal(fixture.event.state, "completed");
   assert.equal(fixture.orderCalls(), 1);
+});
+
+test("repeat sales use historical contact with the current cart and the existing Mayar or private delivery flow", async () => {
+  for (const mayar of [false, true]) {
+    const fixture = workerFixture({ mayar, repeat: true });
+    let dispatches = 0;
+    const options = { ...fixture, pageId, psid, createOrders: true, actor: "actor", async sendMayar() {
+      assert.equal(mayar, true);
+      dispatches++;
+      return "765432";
+    } };
+    assert.equal(await processNextEcho(options), true);
+    assert.equal(await processNextEcho(options), false);
+    assert.equal(fixture.event.state, "completed");
+    assert.equal(fixture.orderCalls(), 1);
+    assert.equal(dispatches, mayar ? 1 : 0);
+    assert.equal(fixture.event.label_code, mayar ? "765432" : "A1013");
+  }
 });
 
 test("cancellation retries label cleanup, preserves unrelated labels, and stops after completion", async () => {
