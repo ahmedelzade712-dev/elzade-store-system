@@ -5,6 +5,7 @@ import { processNextEcho, cleanCompletedEchoLabels } from "../_shared/adoraOrder
 import { createEchoWebhook } from "../_shared/adoraOrderWebhook.mjs";
 import { notifyAdoraFailure } from "../_shared/adoraTelegram.mjs";
 import { summarizeInstagramWebhook } from "../_shared/adoraInstagramDiagnostics.mjs";
+import { summarizeInboxLabels } from "../_shared/adoraInboxLabelDiagnostics.mjs";
 
 const env = (name: string) => Deno.env.get(name)?.trim() || "";
 const pageId = "589433480926104";
@@ -53,6 +54,15 @@ Deno.serve(createEchoWebhook({
   appSecret: env("META_APP_SECRET"),
   verifyToken: env("ADORA_VERIFY_TOKEN"),
   igVerifyToken: env("ADORA_IG_VERIFY_TOKEN"),
+  diagnoseInboxLabels: env("ADORA_INBOX_LABEL_DIAGNOSTICS_ENABLED") === "true"
+    ? (payload: unknown) => {
+      const summary = summarizeInboxLabels(payload, {
+        pageId, instagramBusinessId, messengerPsid: psid,
+        igsid: "1487036053570442", labelId: "1540805947968102",
+      });
+      if (summary) console.info(JSON.stringify({ type: "ADORA_INBOX_LABEL_DIAGNOSTIC", ...summary }));
+    }
+    : null,
   diagnoseInstagram: env("ADORA_IG_DIAGNOSTICS_ENABLED") === "true"
     ? (payload: unknown) => console.info(JSON.stringify({
       type: "ADORA_IG_WEBHOOK_DIAGNOSTIC",

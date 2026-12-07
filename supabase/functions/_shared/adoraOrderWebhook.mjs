@@ -10,7 +10,7 @@ async function authentic(raw, signature, secret) {
   return crypto.subtle.verify("HMAC", key, bytes, raw);
 }
 
-export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, igVerifyToken, maintenanceToken, accept, process, cleanup, defer, diagnoseInstagram = null }) {
+export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, igVerifyToken, maintenanceToken, accept, process, cleanup, defer, diagnoseInstagram = null, diagnoseInboxLabels = null }) {
   const verificationTokens = [verifyToken, igVerifyToken].filter(token => typeof token === "string" && token.trim());
   return async (request) => {
     if (request.method === "GET") {
@@ -44,6 +44,10 @@ export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, igVeri
       }
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) return new Response("Invalid JSON", { status: 400 });
 
+      if (payload.object === "page" || payload.object === "instagram") {
+        try { diagnoseInboxLabels?.(payload); }
+        catch { console.error("ADORA_INBOX_LABEL_DIAGNOSTIC_FAILED"); }
+      }
       if (payload.object === "instagram") {
         // Instagram diagnostics end here, before Messenger classification or any durable work.
         try { diagnoseInstagram?.(payload); }
