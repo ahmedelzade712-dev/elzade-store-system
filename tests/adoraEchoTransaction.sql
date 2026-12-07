@@ -9,7 +9,7 @@ create table public.areas(id uuid primary key, city_id uuid references cities, n
 create table public.couriers(id uuid primary key default gen_random_uuid(), is_active boolean, sort_order integer);
 create table public.profiles(id uuid primary key);
 create table public.customers(id uuid primary key default gen_random_uuid(), name text not null, phone text not null, phone2 text, city_id uuid references cities, area_id uuid references areas, meta_link text, address text);
-create type public.order_status as enum ('new','shipped','delivered','returned');
+create type public.order_status as enum ('new','shipped','delivered','partial_delivered','returned');
 create table public.orders(
   id uuid primary key default gen_random_uuid(), store_id uuid not null references stores,
   customer_id uuid not null references customers, courier_id uuid references couriers,
@@ -311,4 +311,5 @@ begin
   end if;
 end;
 $$;
+\ir mayarStatusBatch.sql
 rollback;

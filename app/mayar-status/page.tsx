@@ -1,5 +1,7 @@
 "use client";
 
+import { synchronizeMayarStatuses } from "../../lib/mayarStatusSync";
+
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentUserProfile } from "@/lib/auth";
 
@@ -51,17 +53,8 @@ export default function MayarStatusPage() {
     setMessage("");
 
     try {
-      const response = await fetch("/api/mayar/order-status?first=100&page=1", {
-        cache: "no-store",
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.ok) {
-        throw new Error(result.error || "فشل تحميل حالات المعيار");
-      }
-
-      setShipments(result.shipments || []);
+      const result = await synchronizeMayarStatuses();
+      setShipments(result?.shipments || []);
     } catch (error: any) {
       setMessage(error.message || "حدث خطأ أثناء تحميل حالات المعيار");
     } finally {

@@ -134,105 +134,20 @@ function calculateMayarLargeOrderFee(amount: number) {
   return 10 + Math.floor((amount - 1000) / 500) * 5;
 }
 
-async function insertFinancialTransactionIfMissing(payload: any) {
-  const { error } = await supabaseAdmin
-    .from("financial_transactions")
-    .insert(payload);
-
-  if (error && error.code !== "23505") {
-    throw new Error("خطأ في تسجيل الحركة المالية: " + error.message);
-  }
+function deliveryResult(shipment: any) {
+  const price = Number(shipment.price || 0);
+  const returned = Number(shipment.returnedValue || 0);
+  const due = Number(shipment.customerDue || 0);
+  return {
+    price, returned, due,
+    partial: returned > 0 || (price > 0 && due >= 0 && due < price),
+  };
 }
 
-
-async function persistMayarDeliveryResult(shipment: any) {
-  const orderCode = String(shipment?.refNumber || "").trim();
-  if (!orderCode) return;
-
-  const mayarPrice = Number(shipment?.price || 0);
-  const returnedValue = Number(shipment?.returnedValue || 0);
-  const customerDue = Number(shipment?.customerDue || 0);
-
-  const isPartialDelivery =
-    returnedValue > 0 ||
-    (mayarPrice > 0 && customerDue >= 0 && customerDue < mayarPrice);
-
-  const { error } = await supabaseAdmin
-    .from("orders")
-    .update({
-      mayar_delivery_result: isPartialDelivery ? "partial" : "full",
-      mayar_price: mayarPrice,
-      mayar_returned_value: returnedValue,
-      mayar_customer_due: customerDue,
-    })
-    .eq("order_code", orderCode);
-
-  if (error) {
-    throw new Error(
-      `فشل حفظ نتيجة تسليم المعيار للطلب ${orderCode}: ${error.message}`
-    );
-  }
-}
-
-async function recordDeliveredMayarOrder(shipment: any) {
-  const orderCode = String(shipment.refNumber || "").trim();
-
-  if (!orderCode) return;
-
-  const { data: order, error: orderError } = await supabaseAdmin
-    .from("orders")
-    .select(`
-      id,
-      order_code,
-      store_id,
-      total_amount,
-      status,
-      mayar_parcel_type,
-      mayar_bank_transfer_recorded,
-      order_items(
-        quantity,
-        product_variants(sale_price)
-      )
-    `)
-    .eq("order_code", orderCode)
-    .maybeSingle();
-
-  if (orderError) {
-    throw new Error(
-      `خطأ في قراءة طلب ${orderCode}: ${orderError.message}`
-    );
-  }
-
-  if (!order) return;
-
-  // طرد مقابل طرد هو استبدال مخزني فقط ولا ينتج عنه أي حركة مالية،
-  // مهما كانت حالة الشحنة لدى المعيار.
-  if (order.mayar_parcel_type === "exchange") return;
-
-  /*
-    هذه الحالة فقط:
-    طلب معيار بقيمة تحصيل صفر، وقد أُضيفت قيمته مسبقًا إلى الرصيد
-    باعتبارها حوالة مصرفية. عند "تم التسليم" نحدّث الحالة فقط،
-    ولا نضيف أي قيمة مالية مرة ثانية.
-  */
-  if (order.mayar_bank_transfer_recorded === true) {
-    if (order.status !== "delivered") {
-      const { error: updateError } = await supabaseAdmin
-        .from("orders")
-        .update({
-          status: "delivered",
-        })
-        .eq("id", order.id);
-
-      if (updateError) {
-        throw new Error(
-          `تعذر تحديث حالة الطلب المحول مصرفيًا ${order.order_code}: ${updateError.message}`
-        );
-      }
-    }
-
-    return;
-  }
+function deliveredAccounting(order: any, shipment: any) {
+  const transactions: Record<string, unknown>[] = [];
+  if (order.mayar_parcel_type === "exchange") return { markDelivered: false, transactions };
+  if (order.mayar_bank_transfer_recorded === true) return { markDelivered: true, transactions };
 
   const savedAmount = Number(order.total_amount || 0);
   const catalogAmount = (order.order_items || []).reduce((sum: number, item: any) => {
@@ -264,26 +179,20 @@ async function recordDeliveredMayarOrder(shipment: any) {
     لذلك لا يجوز استخدام total_amount الكامل في التسليم الجزئي.
   */
   const originalOrderAmount = savedAmount > 0 ? savedAmount : catalogAmount;
-  const mayarPrice = Number(shipment.price || 0);
-  const returnedValue = Number(shipment.returnedValue || 0);
-  const customerDue = Number(shipment.customerDue || 0);
-
-  const isPartialDelivery =
-    returnedValue > 0 ||
-    (mayarPrice > 0 && customerDue >= 0 && customerDue < mayarPrice);
+  const { price: mayarPrice, returned: returnedValue, due: customerDue, partial: isPartialDelivery } = deliveryResult(shipment);
 
   const amount = isPartialDelivery
     ? customerDue
     : originalOrderAmount;
 
-  if (amount <= 0) return;
+  if (amount <= 0) return { markDelivered: false, transactions };
 
   const occurredAt =
     shipment.deliveredOrReturnedDate ||
     shipment.updatedAt ||
     new Date().toISOString();
 
-  await insertFinancialTransactionIfMissing({
+  transactions.push({
     store_id: order.store_id,
     order_id: order.id,
     transaction_type: "sale",
@@ -318,7 +227,7 @@ async function recordDeliveredMayarOrder(shipment: any) {
   const largeOrderFee = calculateMayarLargeOrderFee(originalOrderAmount);
 
   if (largeOrderFee > 0) {
-    await insertFinancialTransactionIfMissing({
+    transactions.push({
       store_id: order.store_id,
       order_id: order.id,
       transaction_type: "expense",
@@ -337,26 +246,180 @@ async function recordDeliveredMayarOrder(shipment: any) {
     });
   }
 
-  if (order.status !== "delivered") {
-    const { error: updateError } = await supabaseAdmin
-      .from("orders")
-      .update({
-        status: "delivered",
-      })
-      .eq("id", order.id);
-
-    if (updateError) {
-      throw new Error(
-        `تم تسجيل الرصيد لكن تعذر تحديث حالة الطلب ${order.order_code}: ${updateError.message}`
-      );
-    }
-  }
+  return { markDelivered: true, transactions };
 }
 
+function sourceTimestamp(value: unknown) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
+}
+
+async function synchronizeShipments(shipments: any[]) {
+  const latest = new Map<string, any>();
+  for (const shipment of shipments) {
+    const code = String(shipment.refNumber || "").trim();
+    if (!code) continue;
+    const previous = latest.get(code);
+    const observedAt = Date.parse(shipment.updatedAt) || 0;
+    if (!previous || observedAt > (Date.parse(previous.updatedAt) || 0)) {
+      latest.set(code, shipment);
+    }
+  }
+  const changes = [];
+  if (latest.size) {
+    const { data: orders, error } = await supabaseAdmin.from("orders").select(
+      "id, order_code, store_id, total_amount, mayar_parcel_type, mayar_bank_transfer_recorded, order_items(quantity, product_variants(sale_price))"
+    ).in("order_code", [...latest.keys()]);
+    if (error) throw error;
+
+    for (const order of orders || []) {
+      const shipment = latest.get(order.order_code);
+      if (!shipment) continue;
+      const delivered = normalizeStatus(shipment.status?.code, shipment.status?.name, Boolean(shipment.inWarehouse)).key === "delivered";
+      const delivery = delivered ? deliveryResult(shipment) : null;
+      const accounting = delivered ? deliveredAccounting(order, shipment) : { markDelivered: false, transactions: [] };
+      changes.push({
+        id: order.id,
+        shipment_id: shipment.id,
+        shipment_code: shipment.code,
+        expected_store: order.store_id,
+        expected_total: order.total_amount,
+        expected_parcel: order.mayar_parcel_type,
+        expected_bank_recorded: order.mayar_bank_transfer_recorded,
+        live_code: shipment.status?.code || null,
+        live_name: shipment.status?.name || null,
+        source_at: sourceTimestamp(shipment.updatedAt),
+        delivery_result: delivery ? (delivery.partial ? "partial" : "full") : null,
+        price: delivery?.price ?? null,
+        returned: delivery?.returned ?? null,
+        due: delivery?.due ?? null,
+        mark_delivered: accounting.markDelivered,
+        transactions: accounting.transactions,
+      });
+    }
+  }
+
+  const { data, error } = await supabaseAdmin.rpc("mayar_apply_status_batch", { p_shipments: changes });
+  if (error) throw error;
+  return data;
+}
+
+async function readAndSynchronize(page: number, first: number, search: string) {
+  const login = await mayarLogin();
+
+  const query = `
+    query ListMayarShipments(
+      $input: ListShipmentsFilterInput
+      $first: Int!
+      $page: Int
+    ) {
+      listShipments(input: $input, first: $first, page: $page) {
+        paginatorInfo {
+          count
+          currentPage
+          hasMorePages
+          lastPage
+          perPage
+          total
+        }
+        data {
+          id
+          code
+          refNumber
+          createdAt
+          updatedAt
+          deliveryDate
+          deliveredOrReturnedDate
+          trackingUrl
+          recipientName
+          recipientPhone
+          recipientMobile
+          recipientAddress
+          inWarehouse
+          attempts
+          cancelled
+          price
+          returnedValue
+          customerDue
+          status {
+            code
+            name
+          }
+          recipientZone {
+            id
+            name
+          }
+          recipientSubzone {
+            id
+            name
+          }
+        }
+      }
+    }
+  `;
+
+  const variables = {
+    input: search ? { search } : {},
+    first,
+    page,
+  };
+
+  const data = await mayarGraphql<any>(query, variables, login.token);
+  const result = data.listShipments;
+
+  const sync = await synchronizeShipments(result?.data || []);
+
+  const shipments = (result?.data || []).map((shipment: any) => {
+    const normalized = normalizeStatus(
+      shipment.status?.code,
+      shipment.status?.name,
+      Boolean(shipment.inWarehouse)
+    );
+
+    return {
+      id: shipment.id,
+      mayar_code: shipment.code,
+      order_code: shipment.refNumber,
+      customer_name: shipment.recipientName,
+      phone: shipment.recipientPhone || shipment.recipientMobile,
+      city: shipment.recipientZone?.name || "",
+      area: shipment.recipientSubzone?.name || "",
+      address: shipment.recipientAddress || "",
+      status_key: normalized.key,
+      status_label: normalized.label,
+      raw_status_code: shipment.status?.code || "",
+      raw_status_name: shipment.status?.name || "",
+      in_warehouse: Boolean(shipment.inWarehouse),
+      attempts: shipment.attempts || 0,
+      created_at: shipment.createdAt,
+      updated_at: shipment.updatedAt,
+      delivery_date: shipment.deliveryDate,
+      delivered_or_returned_at: shipment.deliveredOrReturnedDate,
+      tracking_url: shipment.trackingUrl || "",
+      cancelled: Boolean(shipment.cancelled),
+    };
+  });
+
+  return {
+    ok: true,
+    read_only: true,
+    reportRevision: sync.reportRevision,
+    updatedAt: sync.updatedAt,
+    paginator: result?.paginatorInfo || null,
+    shipments,
+  };
+}
+
+const activeSyncs = new Map<string, ReturnType<typeof readAndSynchronize>>();
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+
+    if (searchParams.get("report-revision") === "1") {
+      const { data, error } = await supabaseAdmin.rpc("mayar_financial_report_revision");
+      if (error) throw error;
+      return NextResponse.json({ ok: true, reportRevision: data });
+    }
 
     const page = Math.max(1, Number(searchParams.get("page") || 1));
     const first = Math.min(
@@ -365,139 +428,13 @@ export async function GET(request: Request) {
     );
     const search = String(searchParams.get("search") || "").trim();
 
-    const login = await mayarLogin();
-
-    const query = `
-      query ListMayarShipments(
-        $input: ListShipmentsFilterInput
-        $first: Int!
-        $page: Int
-      ) {
-        listShipments(input: $input, first: $first, page: $page) {
-          paginatorInfo {
-            count
-            currentPage
-            hasMorePages
-            lastPage
-            perPage
-            total
-          }
-          data {
-            id
-            code
-            refNumber
-            createdAt
-            updatedAt
-            deliveryDate
-            deliveredOrReturnedDate
-            trackingUrl
-            recipientName
-            recipientPhone
-            recipientMobile
-            recipientAddress
-            inWarehouse
-            attempts
-            cancelled
-            price
-            returnedValue
-            customerDue
-            status {
-              code
-              name
-            }
-            recipientZone {
-              id
-              name
-            }
-            recipientSubzone {
-              id
-              name
-            }
-          }
-        }
-      }
-    `;
-
-    const variables = {
-      input: search ? { search } : {},
-      first,
-      page,
-    };
-
-    const data = await mayarGraphql<any>(query, variables, login.token);
-    const result = data.listShipments;
-
-    for (const shipment of result?.data || []) {
-      const normalized = normalizeStatus(
-        shipment.status?.code,
-        shipment.status?.name,
-        Boolean(shipment.inWarehouse)
-      );
-
-      const orderCode = String(shipment.refNumber || "").trim();
-
-      if (orderCode) {
-        const { error: liveStatusError } = await supabaseAdmin
-          .from("orders")
-          .update({
-            mayar_live_status_code: shipment.status?.code || null,
-            mayar_live_status_name: shipment.status?.name || null,
-            mayar_status_updated_at:
-              shipment.updatedAt || new Date().toISOString(),
-          })
-          .eq("order_code", orderCode);
-
-        if (liveStatusError) {
-          throw new Error(
-            `فشل حفظ حالة المعيار للطلب ${orderCode}: ${liveStatusError.message}`
-          );
-        }
-      }
-
-      if (normalized.key === "delivered") {
-        // نحفظ نتيجة التسليم (كامل/جزئي) بصورة مستقلة عن أي منطق مالي.
-        await persistMayarDeliveryResult(shipment);
-        await recordDeliveredMayarOrder(shipment);
-      }
+    const key = JSON.stringify([page, first, search]);
+    let sync = activeSyncs.get(key);
+    if (!sync) {
+      sync = readAndSynchronize(page, first, search).finally(() => activeSyncs.delete(key));
+      activeSyncs.set(key, sync);
     }
-
-    const shipments = (result?.data || []).map((shipment: any) => {
-      const normalized = normalizeStatus(
-        shipment.status?.code,
-        shipment.status?.name,
-        Boolean(shipment.inWarehouse)
-      );
-
-      return {
-        id: shipment.id,
-        mayar_code: shipment.code,
-        order_code: shipment.refNumber,
-        customer_name: shipment.recipientName,
-        phone: shipment.recipientPhone || shipment.recipientMobile,
-        city: shipment.recipientZone?.name || "",
-        area: shipment.recipientSubzone?.name || "",
-        address: shipment.recipientAddress || "",
-        status_key: normalized.key,
-        status_label: normalized.label,
-        raw_status_code: shipment.status?.code || "",
-        raw_status_name: shipment.status?.name || "",
-        in_warehouse: Boolean(shipment.inWarehouse),
-        attempts: shipment.attempts || 0,
-        created_at: shipment.createdAt,
-        updated_at: shipment.updatedAt,
-        delivery_date: shipment.deliveryDate,
-        delivered_or_returned_at: shipment.deliveredOrReturnedDate,
-        tracking_url: shipment.trackingUrl || "",
-        cancelled: Boolean(shipment.cancelled),
-      };
-    });
-
-    return NextResponse.json({
-      ok: true,
-      read_only: true,
-      paginator: result?.paginatorInfo || null,
-      shipments,
-    });
+    return NextResponse.json(await sync);
   } catch (error: any) {
     return NextResponse.json(
       {

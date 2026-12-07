@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  createMayarReportRefresh, MAYAR_SYNC_EVENT, readLastMayarSync, readMayarReportRevision,
+  synchronizeMayarStatuses, type MayarSyncDetail,
+} from "../../lib/mayarStatusSync";
 import { getCurrentUserProfile } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import EnglishDatePicker from "@/app/components/EnglishDatePicker";
@@ -183,6 +187,9 @@ export default function FinancialReportsPage() {
   const [variants, setVariants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [syncError, setSyncError] = useState("");
+  const [lastSync, setLastSync] = useState("");
+  const [syncing, setSyncing] = useState(false);
 
   const [storeFilter, setStoreFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -213,11 +220,7 @@ export default function FinancialReportsPage() {
     type: "balance" | "expenses" | "orders";
   } | null>(null);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  async function loadData() {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setMessage("");
 
@@ -225,12 +228,12 @@ export default function FinancialReportsPage() {
 
     if (result.error) {
       window.location.href = "/login";
-      return;
+      return false;
     }
 
     if (result.profile?.role !== "admin") {
       window.location.href = "/";
-      return;
+      return false;
     }
 
     setProfile(result.profile);
@@ -348,6 +351,42 @@ export default function FinancialReportsPage() {
     }
 
     setLoading(false);
+    return !storesError && !transactionsError && !variantsError && !completedOrdersError;
+  }, []);
+
+  const reportRefresh = useMemo(() => createMayarReportRefresh({
+    load: loadData, readRevision: readMayarReportRevision, sync: () => synchronizeMayarStatuses(false, true),
+  }), [loadData]);
+
+  useEffect(() => {
+    setLastSync(readLastMayarSync()?.updatedAt || "");
+    void reportRefresh.open().catch(() => { setLoading(false); setMessage("تعذّر تحميل التقرير المالي"); });
+    function handleMayarSync(event: Event) {
+      const detail = (event as CustomEvent<MayarSyncDetail | { error: string }>).detail;
+      if (!detail) return;
+      if ("error" in detail) {
+        setSyncError(detail.error);
+        return;
+      }
+      setLastSync(detail.updatedAt);
+      setSyncError("");
+      void reportRefresh.observe(detail).catch(() => { setLoading(false); setMessage("تعذّر تحميل التقرير المالي"); });
+    }
+    window.addEventListener(MAYAR_SYNC_EVENT, handleMayarSync);
+    return () => window.removeEventListener(MAYAR_SYNC_EVENT, handleMayarSync);
+  }, [reportRefresh]);
+
+  async function refreshMayarReport() {
+    setSyncing(true);
+    setSyncError("");
+    try {
+      const result = await reportRefresh.refresh();
+      if (result) setLastSync(result.updatedAt);
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : "تعذّرت مزامنة حالات المعيار");
+    } finally {
+      setSyncing(false);
+    }
   }
 
   function transactionDateMatches(transaction: any) {
@@ -742,10 +781,11 @@ export default function FinancialReportsPage() {
           </button>
 
           <button
-            onClick={loadData}
+            onClick={refreshMayarReport}
+            disabled={syncing}
             className="rounded-xl border border-neutral-700 px-5 py-3 font-bold"
           >
-            تحديث
+            {syncing ? "جارٍ تحديث المعيار…" : "تحديث"}
           </button>
 
           <a
@@ -756,6 +796,9 @@ export default function FinancialReportsPage() {
           </a>
         </div>
       </div>
+
+      {lastSync && <p className="mb-3 text-sm text-neutral-400">آخر مزامنة ناجحة للمعيار {new Date(lastSync).toLocaleString("ar-LY", { timeZone: "Africa/Tripoli" })}</p>}
+      {syncError && <p role="alert" className="mb-3 text-sm text-red-300">تعذّرت مزامنة المعيار: {syncError}</p>}
 
       <div className="mb-6 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <button
