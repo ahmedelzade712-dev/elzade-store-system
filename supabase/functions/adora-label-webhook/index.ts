@@ -50,6 +50,7 @@ Deno.serve(createEchoWebhook({
   psid,
   appSecret: env("META_APP_SECRET"),
   verifyToken: env("ADORA_VERIFY_TOKEN"),
+  igVerifyToken: env("ADORA_IG_VERIFY_TOKEN"),
   maintenanceToken: env("ADORA_ECHO_MAINTENANCE_TOKEN"),
   async accept(rows: Array<Record<string, unknown>>) {
     const { data, error } = await db.from("adora_order_echo_inbox").upsert(rows, {

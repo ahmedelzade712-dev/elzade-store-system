@@ -76,6 +76,34 @@ test("signature, pilot binding, attachment ignore, and durability before acknowl
   assert.equal((await webhook(new Request(url + "?task=label-retention", { method: "POST", headers: { authorization: "Bearer maint" } }))).status, 204);
 });
 
+test("GET accepts either configured verification secret without authorizing POST", async () => {
+  const webhook = createEchoWebhook({
+    verifyToken: "messenger-fixture", igVerifyToken: "instagram-fixture", appSecret,
+    accept() { assert.fail("verification must not write to the inbox"); },
+  });
+  const verify = (handler, token, options = {}) => {
+    const params = new URLSearchParams({ "hub.mode": "subscribe", "hub.challenge": "challenge", ...options });
+    if (token !== undefined) params.set("hub.verify_token", token);
+    return handler(new Request(url + "?" + params));
+  };
+  for (const token of ["messenger-fixture", "instagram-fixture"]) {
+    const response = await verify(webhook, token);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "challenge");
+    assert.equal((await webhook(new Request(url, {
+      method: "POST", body: "{}", headers: { "x-hub-signature-256": token },
+    }))).status, 403);
+  }
+  for (const token of ["", undefined, "incorrect", " "]) {
+    assert.equal((await verify(webhook, token)).status, 403);
+  }
+  assert.equal((await verify(webhook, "instagram-fixture", { "hub.mode": "incorrect" })).status, 403);
+  assert.equal((await webhook(new Request(url + "?hub.mode=subscribe&hub.verify_token=instagram-fixture"))).status, 403);
+  assert.equal((await verify(createEchoWebhook({ verifyToken: "messenger-fixture", igVerifyToken: "" }), "messenger-fixture")).status, 200);
+  assert.equal((await verify(createEchoWebhook({ igVerifyToken: "instagram-fixture" }), "instagram-fixture")).status, 200);
+  assert.equal((await verify(createEchoWebhook({ verifyToken: "", igVerifyToken: " " }), "")).status, 503);
+});
+
 test("failed durable write returns 503 and schedules no work", async () => {
   const webhook = createEchoWebhook({
     pageId, psid, appSecret, async accept() { throw Error("Unavailable"); },

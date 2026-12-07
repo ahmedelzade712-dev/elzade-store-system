@@ -10,13 +10,14 @@ async function authentic(raw, signature, secret) {
   return crypto.subtle.verify("HMAC", key, bytes, raw);
 }
 
-export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, maintenanceToken, accept, process, cleanup, defer }) {
+export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, igVerifyToken, maintenanceToken, accept, process, cleanup, defer }) {
+  const verificationTokens = [verifyToken, igVerifyToken].filter(token => typeof token === "string" && token.trim());
   return async (request) => {
     if (request.method === "GET") {
-      if (!verifyToken) return new Response("Configuration unavailable", { status: 503 });
+      if (!verificationTokens.length) return new Response("Configuration unavailable", { status: 503 });
       const query = new URL(request.url).searchParams;
       const challenge = query.get("hub.challenge");
-      if (query.get("hub.mode") === "subscribe" && query.get("hub.verify_token") === verifyToken && challenge !== null) {
+      if (query.get("hub.mode") === "subscribe" && verificationTokens.includes(query.get("hub.verify_token")) && challenge !== null) {
         return new Response(challenge);
       }
       return new Response("Forbidden", { status: 403 });
