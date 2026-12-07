@@ -1,6 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {classifySaleText,collectOrderEchoes} from "../supabase/functions/_shared/adoraOrderIntake.mjs";
+import {extractContact} from "../supabase/functions/_shared/adoraOrderContact.mjs";
+import {planAmounts,shippingRate} from "../supabase/functions/_shared/adoraOrderPricing.mjs";
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const page="123",psid="456",event={"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}};
 const envelope={"object":"page","entry":[{"id":"123","messaging":[{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"normal","text":"وعليكم السلام"}},{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"img","attachments":[{"type":"image"}]}},{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}},{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":false,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}},{"sender":{"id":"456"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}}]},{"id":"999","messaging":[{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}}]}]};
@@ -34,3 +36,56 @@ const cases=[
   ["same MID replay",()=>collectOrderEchoes(envelope,page).candidates[0].mid===collectOrderEchoes({...envelope,extra:true},page).candidates[0].mid]
 ];
 for(const [name,fn] of cases)test(name,()=>assert.equal(fn(),true));
+
+const totalSpellings = [
+  "الإجمالي", "الأجمالي", "الاجمالي", "الإجمالى", "الأجمالى", "الاجمالى", "الآجمالي",
+  "الإِجْـمَالِيّ", "الأجمالي".normalize("NFD"), "اﻹجمالي", "ٱلْإِجْمَالِي",
+];
+
+test("total keyword spellings and Unicode forms accept zero and positive amounts", () => {
+  for (const keyword of totalSpellings) {
+    for (const total of [0, 225.5]) {
+      assert.deepEqual(classifySaleText(`${keyword}: ${total} دينار\nV01/m`), {
+        kind: "candidate", items: [{ code: "V01", size: "M", quantity: 1 }],
+        total, paymentReviewRequired: total === 0,
+      }, keyword);
+    }
+  }
+});
+
+test("all keyword forms still flag duplicates and conflicting totals", () => {
+  for (const keyword of totalSpellings) {
+    for (const text of [
+      `الإجمالي 0 دينار\n${keyword} 225 دينار\nV01/m`,
+      `الإجمالي 0 دينار أو ${keyword}\nV01/m`,
+      `الإجمالي 0 دينار\nV01/m\n${keyword}`,
+      `${keyword} 0 دينار أو 225 دينار\nV01/m`,
+      `غير${keyword} 0 دينار\nV01/m`,
+    ]) {
+      assert.equal(classifySaleText(text).reason, "MISSING_OR_AMBIGUOUS_TOTAL", text);
+    }
+  }
+});
+
+test("reported V01/M sale leaves the Benghazi bank-transfer and shipping calculation unchanged", () => {
+  const sale = classifySaleText("الأجمالي 0 دينار يومين وتوصلك ان شاء الله\nV01/m");
+  assert.deepEqual(sale.items, [{ code: "V01", size: "M", quantity: 1 }]);
+  assert.equal(sale.paymentReviewRequired, true);
+  const contact = extractContact({
+    messages: [{ from: { id: psid }, message: "بنغازي فينيسيا 0912345678" }], psid,
+    cities: [{ id: "benghazi", name: "بنغازي .", is_active: true, mayar_zone_id: 2 }],
+    areas: [{ id: "area", city_id: "benghazi", name: "فينيسيا", is_active: true, mayar_subzone_id: 1 }],
+  });
+  assert.equal(contact.kind, "matched");
+  assert.equal(contact.area, "فينيسيا");
+  const shipping = shippingRate(contact);
+  const plan = planAmounts({
+    total: sale.total, shipping, items: [{ variantId: "fixture", quantity: 1, catalogUnitPrice: 225, unitCost: 100 }],
+  });
+  assert.equal(plan.kind, "planned");
+  assert.equal(plan.paymentMode, "fully_prepaid");
+  assert.equal(plan.deliveryRate, 25);
+  assert.equal(plan.bankTransferAmount, 250);
+  assert.equal(plan.cashCollectionTotal, 0);
+  assert.equal(225 + plan.deliveryRate - plan.bankTransferAmount, 0);
+});

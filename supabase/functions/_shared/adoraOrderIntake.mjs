@@ -2,6 +2,15 @@
  * Pure classification only. No database, carrier, or financial writes.
  * A zero total requires confirmed bank-transfer information at a separate gate.
  */
+const totalKeyword = /(?<![\p{L}\p{M}])الاجمالي(?![\p{L}\p{M}])/u;
+
+function normalizeTotalKeywords(text) {
+  return text.replace(/[\p{L}\p{M}]+/gu, word => {
+    const normalized = word.normalize("NFKD").replace(/[\p{M}ـ]/gu, "").replace(/ٱ/g, "ا").replace(/ى/g, "ي");
+    return normalized === "الاجمالي" ? normalized : word;
+  });
+}
+
 export function classifySaleText(text,{includeAddressContext=false}={}) {
   if(typeof text!=="string"||!text.trim())return {kind:"ignore"};
   if(text.trim()==="تم الغي الطلب")return {kind:"cancel"};
@@ -17,8 +26,9 @@ export function classifySaleText(text,{includeAddressContext=false}={}) {
   if(lastProductRow>=0){
     const inline=/^(.*?[A-Za-z0-9])\s+([\p{Script=Arabic}\p{N}\s()،.-]*\p{Script=Arabic}[\p{Script=Arabic}\p{N}\s()،.-]*)$/u.exec(rows[lastProductRow]);
     const tail=[inline?.[2],...rows.slice(lastProductRow+1)].filter(Boolean).join("\n").trim();
+    if(totalKeyword.test(normalizeTotalKeywords(tail)))return {kind:"review",reason:"MISSING_OR_AMBIGUOUS_TOTAL"};
     if(/^[\p{Script=Arabic}\p{N}\s()،.-]+$/u.test(tail)&&/\p{Script=Arabic}/u.test(tail)&&
-      !/(?:ال[إا]جمال[يى]|\d\s*(?:دينار|د(?:\.\s*ل)?)(?!\p{L}))/u.test(tail)){
+      !/\d\s*(?:دينار|د(?:\.\s*ل)?)(?!\p{L})/u.test(tail)){
       addressText=tail;
       prefix=[...rows.slice(0,lastProductRow),inline?.[1]??rows[lastProductRow]].join("\n").trimEnd();
     }
@@ -51,21 +61,24 @@ export function classifySaleText(text,{includeAddressContext=false}={}) {
   if(new Set(items.map(i=>i.code+"/"+i.size)).size!==items.length)return {kind:"review",reason:"DUPLICATE_ITEM_USE_QUANTITY"};
   if(!Number.isSafeInteger(items.reduce((s,i)=>s+i.quantity,0))||items.reduce((s,i)=>s+i.quantity,0)>2147483647)return {kind:"review",reason:"INVALID_TOTAL_QUANTITY"};
   // Require one explicit total; never infer a bank credit or a discounted unit price.
-  const totalLine=/^(?:الإجمالي|الاجمالي|الإجمالى|الاجمالى)\s*[:：]?\s*([0-9]+(?:[.٫][0-9]{1,3})?)\s*(?:دينار(?:\s+ليبي)?|د\.?\s*ل\.?|د)(?=$|[\s،,.!؟])(?:[\s،,.!؟]+(.*))?$/u;
+  const totalLine=/^الاجمالي\s*[:：]?\s*([0-9]+(?:[.٫][0-9]{1,3})?)\s*(?:دينار(?:\s+ليبي)?|د\.?\s*ل\.?|د)(?=$|[\s،,.!؟])(?:[\s،,.!؟]+(.*))?$/u;
   const lines=prefix.split(/\r?\n/u).map(s=>s.trim()).filter(Boolean);
-  const totalLines=lines.filter(l=>/^(?:الإجمالي|الاجمالي|الإجمالى|الاجمالى)/u.test(l));
-  const match=totalLines.length===1?totalLine.exec(totalLines[0]):null;
+  const normalizedLines=lines.map(normalizeTotalKeywords);
+  const totalIndexes=normalizedLines.flatMap((line,index)=>totalKeyword.test(line)?[index]:[]);
+  const totalIndex=totalIndexes.length===1?totalIndexes[0]:-1;
+  const match=totalIndex>=0?totalLine.exec(normalizedLines[totalIndex]):null;
   if(!match)return {kind:"review",reason:"MISSING_OR_AMBIGUOUS_TOTAL",items};
   const suffix=match[2]??"";
   // A delivery note may contain words and punctuation, but no competing amount.
   if(/[^\p{L}\p{M}\s،,.!؟-]/u.test(suffix)||
-    /(?:^|\s)(?:الا?جمال[يى]|الإجمال[يى]|دينار|المبلغ|السعر|بدل)(?=$|[\s،,.!؟])/u.test(suffix)||
-    lines.some(line=>line!==totalLines[0]&&/[0-9]+(?:[.٫][0-9]+)?\s*(?:دينار|د(?:\.\s*ل)?)(?=$|[\s،,.!؟])/u.test(line))){
+    totalKeyword.test(suffix)||
+    /(?:^|\s)(?:الجمال[يى]|دينار|المبلغ|السعر|بدل)(?=$|[\s،,.!؟])/u.test(suffix)||
+    lines.some((line,index)=>index!==totalIndex&&/[0-9]+(?:[.٫][0-9]+)?\s*(?:دينار|د(?:\.\s*ل)?)(?=$|[\s،,.!؟])/u.test(line))){
     return {kind:"review",reason:"MISSING_OR_AMBIGUOUS_TOTAL",items};
   }
   const total=Number(match[1].replace("٫","."));
   if(!Number.isFinite(total)||total>Number.MAX_SAFE_INTEGER/1000)return {kind:"review",reason:"INVALID_TOTAL",items};
-  if(includeAddressContext)addressText=[...lines.filter(line=>line!==totalLines[0]),suffix,addressText].filter(Boolean).join("\n");
+  if(includeAddressContext)addressText=[...lines.filter((_,index)=>index!==totalIndex),suffix,addressText].filter(Boolean).join("\n");
   return {kind:"candidate",items,total,paymentReviewRequired:total===0,...(selection?{selection:true}:{}),...(addressText?{addressText}:{})};
 }
 
