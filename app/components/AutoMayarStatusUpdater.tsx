@@ -1,13 +1,18 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import {
   MAYAR_SYNC_EVENT, MAYAR_SYNC_RESULT_KEY, readLastMayarSync,
   synchronizeMayarStatuses, UPDATE_INTERVAL_MS,
 } from "../../lib/mayarStatusSync";
 
 export default function AutoMayarStatusUpdater() {
+  const pathname = usePathname();
+  const isLegalPage = pathname === "/privacy" || pathname === "/data-deletion";
+
   useEffect(() => {
+    if (isLegalPage) return;
     const updateMayarStatuses = () => {
       void synchronizeMayarStatuses(true).catch(() => {});
     };
@@ -48,7 +53,7 @@ export default function AutoMayarStatusUpdater() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("storage", handleStorage);
     };
-  }, []);
+  }, [isLegalPage]);
 
   return null;
 }
