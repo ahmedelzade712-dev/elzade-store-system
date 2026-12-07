@@ -4,10 +4,12 @@ import { createGraphClient } from "../_shared/adoraOrderGraph.mjs";
 import { processNextEcho, cleanCompletedEchoLabels } from "../_shared/adoraOrderWorker.mjs";
 import { createEchoWebhook } from "../_shared/adoraOrderWebhook.mjs";
 import { notifyAdoraFailure } from "../_shared/adoraTelegram.mjs";
+import { summarizeInstagramWebhook } from "../_shared/adoraInstagramDiagnostics.mjs";
 
 const env = (name: string) => Deno.env.get(name)?.trim() || "";
 const pageId = "589433480926104";
 const psid = "28755847650759817";
+const instagramBusinessId = "17841473884609112";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const createOrders = env("ADORA_ECHO_LIVE_ORDERS") === "true";
 const actor = env("ADORA_ECHO_ERP_ACTOR");
@@ -51,6 +53,12 @@ Deno.serve(createEchoWebhook({
   appSecret: env("META_APP_SECRET"),
   verifyToken: env("ADORA_VERIFY_TOKEN"),
   igVerifyToken: env("ADORA_IG_VERIFY_TOKEN"),
+  diagnoseInstagram: env("ADORA_IG_DIAGNOSTICS_ENABLED") === "true"
+    ? (payload: unknown) => console.info(JSON.stringify({
+      type: "ADORA_IG_WEBHOOK_DIAGNOSTIC",
+      ...summarizeInstagramWebhook(payload, instagramBusinessId),
+    }))
+    : null,
   maintenanceToken: env("ADORA_ECHO_MAINTENANCE_TOKEN"),
   async accept(rows: Array<Record<string, unknown>>) {
     const { data, error } = await db.from("adora_order_echo_inbox").upsert(rows, {
