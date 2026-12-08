@@ -83,8 +83,21 @@ export function classifySaleText(text,{includeAddressContext=false}={}) {
 }
 
 export function collectOrderEchoes(payload,pageId,pilotPsid) {
+  return collectPlatformEchoes(payload,"page",pageId,pilotPsid);
+}
+
+export function collectInstagramOrderEchoes(payload,businessId,pilotIgsid) {
+  if(typeof businessId!=="string"||!/^\d+$/.test(businessId)||
+     (pilotIgsid!==undefined&&(typeof pilotIgsid!=="string"||!/^\d+$/.test(pilotIgsid)||businessId===pilotIgsid)))return {candidates:[],issues:[]};
+  const {candidates,issues}=collectPlatformEchoes(payload,"instagram",businessId,pilotIgsid);
+  return {issues,candidates:candidates.filter(event=>event.classification.kind!=="cancel").map(({pageId,psid,...event})=>({
+    ...event,platform:"instagram",businessId:pageId,igsid:psid,
+  }))};
+}
+
+function collectPlatformEchoes(payload,object,pageId,pilotPsid) {
   const candidates=[],issues=[];
-  if(!payload || payload.object!=="page" || !Array.isArray(payload.entry))return {candidates,issues};
+  if(!payload || payload.object!==object || !Array.isArray(payload.entry))return {candidates,issues};
   for(const entry of payload.entry){
     if(entry?.id!==pageId || !Array.isArray(entry.messaging))continue;
     for(const event of entry.messaging){

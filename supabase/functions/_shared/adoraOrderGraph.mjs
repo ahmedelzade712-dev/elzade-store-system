@@ -65,11 +65,11 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(times.some((time,index)=>!Number.isFinite(time)||time>(index?times[index-1]:previous)))throw Error("MESSAGE_ORDER_NOT_VERIFIED");
   return times;
  }
- async function findConversation(pageId,psid,signal){
-  if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||pageId===psid)throw Error("INVALID_CONVERSATION_REQUEST");
-  const r=await readPages(pageId+"/conversations",{platform:"messenger",user_id:psid,fields:"id,participants",limit:25},{maxPages:3,signal});
+ async function findConversation(pageId,psid,signal,platform="messenger",businessId=pageId){
+  if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||!/^\d+$/.test(businessId)||pageId===psid||businessId===psid)throw Error("INVALID_CONVERSATION_REQUEST");
+  const r=await readPages(pageId+"/conversations",{platform,user_id:psid,fields:"id,participants",limit:25},{maxPages:3,signal});
   if(!r.complete)throw Error("CONVERSATION_LOOKUP_INCOMPLETE");
-  const matches=r.data.filter(x=>Array.isArray(x?.participants?.data)&&x.participants.data.some(p=>p.id===psid)&&x.participants.data.some(p=>p.id===pageId));
+  const matches=r.data.filter(x=>Array.isArray(x?.participants?.data)&&x.participants.data.some(p=>p.id===psid)&&x.participants.data.some(p=>p.id===businessId));
   if(matches.length!==1)throw Error("CONVERSATION_NOT_UNIQUE");
   return matches[0];
  }
@@ -85,10 +85,10 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   const details=await request(thread.id,{fields:"participants"},"GET",signal);
   return participantName(details,psid);
  }
- async function readConversation({pageId,psid,mid,previousSaleAt=null,onStep=()=>{},requireCustomerName=true}){
+ async function readConversationForPlatform({pageId,psid,mid,previousSaleAt=null,onStep=()=>{},requireCustomerName=true},platform,businessId){
   if(!mid)throw Error("INVALID_CONVERSATION_REQUEST");
   onStep("preview_meta_conversations_lookup");
-  const thread=await findConversation(pageId,psid);
+  const thread=await findConversation(pageId,psid,undefined,platform,businessId);
   const customerName=participantName(thread,psid);
   if(requireCustomerName&&!customerName)throw Error("CUSTOMER_NAME_MISSING");
   const boundary=previousSaleAt?Date.parse(previousSaleAt):null;
@@ -98,14 +98,14 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   const params={fields:"id,from,message,created_time",limit:100};
   const messages=await readPages(path,params,{maxPages:10,stop:(rows)=>{
    const ts=messageTimes(rows);
-   const anchorIndex=rows.findIndex(x=>x.id===mid&&x.from?.id===pageId);
+   const anchorIndex=rows.findIndex(x=>x.id===mid&&x.from?.id===businessId);
    if(anchorIndex<0)return false;
    if(boundary!==null)return ts.some(x=>x<boundary);
-   const priorIndex=rows.findIndex((x,i)=>ts[i]<ts[anchorIndex]&&x.from?.id===pageId&&classifySaleText(x.message).kind==="candidate");
+   const priorIndex=rows.findIndex((x,i)=>ts[i]<ts[anchorIndex]&&x.from?.id===businessId&&classifySaleText(x.message).kind==="candidate");
    return priorIndex>=0&&ts.at(-1)<ts[priorIndex];
   }});
   if(!messages.complete)throw Error("SALE_HISTORY_LIMIT");
-  if(!messages.data.some(x=>x.id===mid&&x.from?.id===pageId))throw Error("SALE_MID_NOT_VERIFIED");
+  if(!messages.data.some(x=>x.id===mid&&x.from?.id===businessId))throw Error("SALE_MID_NOT_VERIFIED");
   async function* olderMessages(){
    yield* messages.data;
    if(!messages.remainder)return;
@@ -122,7 +122,17 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    }
    throw Error("CONTACT_HISTORY_LIMIT");
   }
-  return {conversationId:thread.id,customerName,messages:messages.data,historyComplete:true,olderMessages};
+  const username=platform==="instagram"?thread.participants.data.find(p=>p.id===psid)?.username:null;
+  return {conversationId:thread.id,customerName,messages:messages.data,historyComplete:true,olderMessages,
+   ...(platform==="instagram"?{customerUsername:/^[A-Za-z0-9._]{1,30}$/.test(username??"")?username:null}:{})};
+ }
+ function readConversation(scope){
+  return readConversationForPlatform(scope,"messenger",scope.pageId);
+ }
+ function readInstagramConversation({pageId,instagramBusinessId,igsid,...options}){
+  if(typeof instagramBusinessId!=="string"||instagramBusinessId===pageId||
+     typeof igsid!=="string"||!/^\d+$/.test(igsid))throw Error("INVALID_CONVERSATION_REQUEST");
+  return readConversationForPlatform({...options,pageId,psid:igsid},"instagram",instagramBusinessId);
  }
  async function readLabels(psid){
   const r=await readPages(psid+"/custom_labels",{fields:"id,page_label_name",limit:100},{maxPages:20});
@@ -175,5 +185,5 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(!orderCodePattern.test(orderCode))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
   return removeTrackedLabel({psid,labelId,name:orderCode});
  }
- return {request,readConversation,readCustomerName,readLabels,ensureOrderLabel,removeOrderLabel};
+ return {request,readConversation,readInstagramConversation,readCustomerName,readLabels,ensureOrderLabel,removeOrderLabel};
 }

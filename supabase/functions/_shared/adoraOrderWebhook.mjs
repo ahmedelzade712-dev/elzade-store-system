@@ -1,4 +1,4 @@
-import { collectOrderEchoes } from "./adoraOrderIntake.mjs";
+import { collectInstagramOrderEchoes, collectOrderEchoes } from "./adoraOrderIntake.mjs";
 
 const encoder = new TextEncoder();
 const maxBytes = 1024 * 1024;
@@ -10,7 +10,7 @@ async function authentic(raw, signature, secret) {
   return crypto.subtle.verify("HMAC", key, bytes, raw);
 }
 
-export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, igVerifyToken, maintenanceToken, accept, process, cleanup, defer, diagnoseInstagram = null, diagnoseInboxLabels = null }) {
+export function createEchoWebhook({ pageId, psid, instagramBusinessId, messengerStartAt = null, instagramStartAt = null, appSecret, verifyToken, igVerifyToken, maintenanceToken, accept, process, cleanup, defer, diagnoseInstagram = null, diagnoseInboxLabels = null }) {
   const verificationTokens = [verifyToken, igVerifyToken].filter(token => typeof token === "string" && token.trim());
   return async (request) => {
     if (request.method === "GET") {
@@ -48,28 +48,37 @@ export function createEchoWebhook({ pageId, psid, appSecret, verifyToken, igVeri
         try { diagnoseInboxLabels?.(payload); }
         catch { console.error("ADORA_INBOX_LABEL_DIAGNOSTIC_FAILED"); }
       }
-      if (payload.object === "instagram") {
-        // Instagram diagnostics end here, before Messenger classification or any durable work.
+      const instagram = payload.object === "instagram";
+      if (instagram) {
         try { diagnoseInstagram?.(payload); }
         catch { console.error("ADORA_IG_DIAGNOSTIC_FAILED"); }
-        return new Response("EVENT_RECEIVED");
+        if (!Number.isFinite(instagramStartAt)) return new Response("EVENT_RECEIVED");
       }
 
-      const { candidates, issues } = collectOrderEchoes(payload, pageId, psid);
-      const rows = candidates.map((candidate) => ({
-        page_id: candidate.pageId,
-        psid: candidate.psid,
+      const { candidates, issues } = instagram
+        ? collectInstagramOrderEchoes(payload, instagramBusinessId)
+        : collectOrderEchoes(payload, pageId, psid);
+      const startAt = instagram ? instagramStartAt : messengerStartAt;
+      const rows = candidates.filter(candidate => startAt === null || Date.parse(candidate.sentAt) >= startAt).map((candidate) => ({
+        page_id: instagram ? candidate.businessId : candidate.pageId,
+        psid: instagram ? candidate.igsid : candidate.psid,
         mid: candidate.mid,
         sent_at: candidate.sentAt,
         classification: candidate.classification,
       }));
       if (rows.length) {
         const inserted = await accept(rows);
-        if (inserted.length) defer((async () => {
-          for (const { mid } of inserted) {
-            try { await process(mid); } catch { console.error("ADORA_BACKGROUND_FAILED"); }
-          }
-        })());
+        if (inserted.length) {
+          const byMid = new Map();
+          for (const row of rows) if (!byMid.has(row.mid)) byMid.set(row.mid, row);
+          defer((async () => {
+            for (const row of inserted) {
+              const source = byMid.get(row.mid);
+              try { await process(row.mid, { accountId: source.page_id, customerId: source.psid, instagram }); }
+              catch { console.error("ADORA_BACKGROUND_FAILED"); }
+            }
+          })());
+        }
       }
       if (issues.length) return new Response("Invalid sale identity", { status: 422 });
       return new Response("EVENT_RECEIVED");

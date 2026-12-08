@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { createGraphClient } from "../_shared/adoraOrderGraph.mjs";
 import { processNextEcho, cleanCompletedEchoLabels } from "../_shared/adoraOrderWorker.mjs";
 import { createEchoWebhook } from "../_shared/adoraOrderWebhook.mjs";
-import { notifyAdoraFailure } from "../_shared/adoraTelegram.mjs";
+import { formatInstagramOrderSuccess, notifyAdoraFailure, sendAdoraTelegramMessage } from "../_shared/adoraTelegram.mjs";
 import { summarizeInstagramWebhook } from "../_shared/adoraInstagramDiagnostics.mjs";
 import { summarizeInboxLabels } from "../_shared/adoraInboxLabelDiagnostics.mjs";
 
@@ -17,6 +17,14 @@ const actor = env("ADORA_ECHO_ERP_ACTOR");
 const erpOrigin = env("ADORA_ECHO_ERP_ORIGIN");
 const mayarEnabled = env("ADORA_ECHO_MAYAR_ENABLED") === "true";
 const graph = () => createGraphClient({ token: env("ADORA_ECHO_PAGE_ACCESS_TOKEN") });
+const telegram = { token: env("TELEGRAM_BOT_TOKEN"), chatId: env("TELEGRAM_CHAT_ID") };
+function activationTime(flag: string, cutoff: string) {
+  if (!createOrders || env(flag) !== "true") return null;
+  const start = Date.parse(env(cutoff));
+  return Number.isFinite(start) ? start : null;
+}
+const messengerStartAt = activationTime("ADORA_MESSENGER_ALL_CUSTOMERS", "ADORA_MESSENGER_START_AT");
+const instagramStartAt = activationTime("ADORA_INSTAGRAM_LIVE_ORDERS", "ADORA_INSTAGRAM_START_AT");
 
 async function sendMayar({ orderCode, claim, onStep }: { orderCode: string; claim: string; onStep: (step: string) => void }) {
   if (!mayarEnabled) throw Error("MAYAR_PILOT_NOT_ENABLED");
@@ -41,16 +49,21 @@ async function sendMayar({ orderCode, claim, onStep }: { orderCode: string; clai
   }
   return body.mayar_shipment_code;
 }
-function notify({ mid, stage, reason }: { mid: string; stage: string; reason: string }) {
+type Failure = { mid: string; stage: string; reason: string };
+function notify({ mid, stage, reason }: Failure, customerId = psid, instagram = false) {
   return notifyAdoraFailure({
-    db, pageId, psid, mid, stage, reason, token: env("TELEGRAM_BOT_TOKEN"), chatId: env("TELEGRAM_CHAT_ID"),
-    readCustomerName: (scope: { pageId: string; psid: string }) => graph().readCustomerName(scope),
+    db, pageId: instagram ? instagramBusinessId : pageId, psid: customerId, mid, stage, reason, ...telegram,
+    platform: instagram ? "instagram" : "messenger",
+    readCustomerName: instagram ? null : (scope: { pageId: string; psid: string }) => graph().readCustomerName(scope),
   });
 }
 
 Deno.serve(createEchoWebhook({
   pageId,
-  psid,
+  psid: messengerStartAt === null ? psid : undefined,
+  instagramBusinessId,
+  messengerStartAt,
+  instagramStartAt,
   appSecret: env("META_APP_SECRET"),
   verifyToken: env("ADORA_VERIFY_TOKEN"),
   igVerifyToken: env("ADORA_IG_VERIFY_TOKEN"),
@@ -78,9 +91,22 @@ Deno.serve(createEchoWebhook({
     if (error) throw Error("ADORA_ACCEPT_FAILED");
     return data;
   },
-  process(mid: string) {
+  process(mid: string, { accountId, customerId, instagram }: { accountId: string; customerId: string; instagram: boolean }) {
     return processNextEcho({
-      db, pageId, psid, mid, createOrders, actor, sendMayar, notify, privateTripoliOnly: !mayarEnabled,
+      db, pageId: accountId, psid: customerId, mid, createOrders, actor, sendMayar, privateTripoliOnly: !mayarEnabled,
+      instagramPageId: instagram ? pageId : null,
+      notify: (failure: Failure) => notify(failure, customerId, instagram),
+      notifyInstagramSuccess: instagram ? async ({ username, code, createdAt }: { username: string | null; code: string; createdAt: string }) => {
+        if (!username) {
+          try {
+            const sale = await graph().request(mid, { fields: "id,from,to" });
+            if (sale.id === mid && sale.from?.id === instagramBusinessId && Array.isArray(sale.to?.data)) {
+              username = sale.to.data.find((recipient: { id: string }) => recipient.id === customerId)?.username;
+            }
+          } catch { /* The order is complete even if the username is unavailable. */ }
+        }
+        return sendAdoraTelegramMessage({ ...telegram, message: formatInstagramOrderSuccess({ username, code, createdAt }) });
+      } : null,
       graphFactory() {
         if (createOrders && (!actor || (mayarEnabled && !erpOrigin.startsWith("https://")))) throw Error("LIVE_CONFIGURATION_INCOMPLETE");
         return graph();
@@ -88,7 +114,7 @@ Deno.serve(createEchoWebhook({
     });
   },
   async cleanup() {
-    if (createOrders) await cleanCompletedEchoLabels({ db, graphFactory: graph, pageId, psid, notify });
+    if (createOrders) await cleanCompletedEchoLabels({ db, graphFactory: graph, pageId, psid: messengerStartAt === null ? psid : undefined, notify });
   },
   defer(promise: Promise<unknown>) {
     EdgeRuntime.waitUntil(promise);

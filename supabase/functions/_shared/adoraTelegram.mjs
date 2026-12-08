@@ -44,10 +44,14 @@ const stages = {
   label_cleanup: "تعذّر تنظيف التسميات بعد انتهاء مهلة 20 يومًا.",
 };
 
-export function formatAdoraTelegramAlert({ reason, stage, sentAt, classification, orderCreated, orderCode, customerName }) {
+export function formatAdoraTelegramAlert({ reason, stage, sentAt, classification, orderCreated, orderCode, customerName, platform }) {
   const knownReason = Object.hasOwn(reasons, reason);
   const explanation = knownReason ? reasons[reason] : Object.hasOwn(stages, stage) ? stages[stage] : "حدث خطأ أثناء معالجة طلب Adora.";
   const lines = ["تنبيه Adora", explanation];
+  if (platform === "instagram" || platform === "messenger") {
+    lines.push(`المنصة: ${platform === "instagram" ? "Instagram" : "Messenger"}`);
+    if (/^[a-z][a-z0-9_]{0,99}$/.test(stage ?? "")) lines.push(`المرحلة: ${stage}`);
+  }
   const displayName = typeof customerName === "string" ? customerName.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 200) : "";
   lines.push(`اسم الزبونة: ${displayName || "غير متاح"}`);
   if (/^[A-Z][A-Z0-9_]{0,199}$/.test(reason ?? "")) lines.push(`رمز المشكلة: ${reason}`);
@@ -109,7 +113,17 @@ export async function sendAdoraTelegramMessage({ token, chatId, message, fetchIm
   return { state: "unknown", code: "TELEGRAM_DELIVERY_UNKNOWN" };
 }
 
-export async function notifyAdoraFailure({ db, pageId, psid, mid, stage, reason, token, chatId, fetchImpl = fetch, readCustomerName = null }) {
+export function formatInstagramOrderSuccess({ username, code, createdAt }) {
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Tripoli", numberingSystem: "latn", day: "2-digit", month: "2-digit",
+    year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(createdAt));
+  const parts = Object.fromEntries(time.map(part => [part.type, part.value]));
+  const handle = typeof username === "string" && /^[A-Za-z0-9._]{1,30}$/.test(username) ? "@" + username : "غير متاح";
+  return `✅ تم إنشاء طلب Instagram\n\n👤 الحساب: ${handle}\n\n📦 الكود: ${code}\n\n🕐 التوقيت: ${parts.day}/${parts.month}/${parts.year} - ${parts.hour}:${parts.minute}`;
+}
+
+export async function notifyAdoraFailure({ db, pageId, psid, mid, stage, reason, token, chatId, fetchImpl = fetch, readCustomerName = null, platform }) {
   const { data, error } = await db.rpc("adora_claim_telegram_alert_once", {
     p_page: pageId, p_psid: psid, p_mid: mid, p_stage: stage, p_reason: reason,
   });
@@ -127,7 +141,7 @@ export async function notifyAdoraFailure({ db, pageId, psid, mid, stage, reason,
     token, chatId, fetchImpl,
     message: formatAdoraTelegramAlert({
       stage: alert.stage, reason: alert.reason, sentAt: alert.event_sent_at,
-      classification: alert.classification, orderCreated: alert.order_created, orderCode: alert.order_code, customerName,
+      classification: alert.classification, orderCreated: alert.order_created, orderCode: alert.order_code, customerName, platform,
     }),
   });
   const now = Date.now();

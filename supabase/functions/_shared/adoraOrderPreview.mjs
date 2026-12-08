@@ -3,15 +3,17 @@ import { classifySaleText } from "./adoraOrderIntake.mjs";
 import { currentSaleMessages, extractContact, extractContactWithHistory } from "./adoraOrderContact.mjs";
 import { shippingRate, planAmounts } from "./adoraOrderPricing.mjs";
 function review(reason){return {state:"review",reason,result:null};}
-export async function prepareSalePreview({db,graph,event,includeOrder=false,onStep=()=>{},onClassification=async()=>{},privateTripoliOnly=false}){
+export async function prepareSalePreview({db,graph,event,instagramPageId=null,includeOrder=false,onStep=()=>{},onClassification=async()=>{},privateTripoliOnly=false}){
  const reparseLegacy=event.classification?.kind==="review"&&event.classification.reason==="AMBIGUOUS_SALE_FORMAT";
  if(event.classification?.kind!=="candidate"&&!reparseLegacy)return review(event.classification?.reason||"NOT_SALE_CANDIDATE");
  if(!event.mid||!event.psid||!event.page_id)return review("INVALID_EVENT_IDENTITY");
  onStep("preview_meta_page");
  const me=await graph.request("me",{fields:"id"});
- if(me.id!==event.page_id)return review("META_TOKEN_PAGE_MISMATCH");
+ if(me.id!==(instagramPageId??event.page_id))return review("META_TOKEN_PAGE_MISMATCH");
  onStep("preview_meta_conversation");
- const history=await graph.readConversation({pageId:event.page_id,psid:event.psid,mid:event.mid,onStep});
+ const history=instagramPageId===null
+  ? await graph.readConversation({pageId:event.page_id,psid:event.psid,mid:event.mid,onStep})
+  : await graph.readInstagramConversation({pageId:instagramPageId,instagramBusinessId:event.page_id,igsid:event.psid,mid:event.mid,onStep});
  onStep("preview_sale_window");
  const anchor=history.messages.find(m=>m.id===event.mid&&m.from?.id===event.page_id);
  const classification=classifySaleText(anchor?.message,{includeAddressContext:true});
@@ -96,5 +98,5 @@ export async function prepareSalePreview({db,graph,event,includeOrder=false,onSt
   customerName:history.customerName,phone:contact.phone,phone2:contact.phone2,
   cityId:contact.cityId,areaId:contact.areaId,city:contact.city,area:contact.area,storeId,plan
  }:null;
- return {state:"dry_run_ready",reason:null,result,order};
+ return {state:"dry_run_ready",reason:null,result,order,...(instagramPageId!==null?{customerUsername:history.customerUsername}:{})};
 }

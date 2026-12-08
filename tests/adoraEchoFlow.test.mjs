@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import { createEchoWebhook } from "../supabase/functions/_shared/adoraOrderWebhook.mjs";
 import { createGraphClient } from "../supabase/functions/_shared/adoraOrderGraph.mjs";
 import { processNextEcho, cleanCompletedEchoLabels } from "../supabase/functions/_shared/adoraOrderWorker.mjs";
+import { formatInstagramOrderSuccess } from "../supabase/functions/_shared/adoraTelegram.mjs";
 
 const pageId = "100";
 const psid = "200";
@@ -224,9 +225,9 @@ function reserveTestLabel(rows, { p_mid }) {
   return { data: true };
 }
 
-function workerFixture({ mayar = false, existingOrder = false, conflictingCity = false, echoAddress = "", repeat = false, createError = null } = {}) {
+function workerFixture({ mayar = false, existingOrder = false, conflictingCity = false, echoAddress = "", repeat = false, createError = null, accountId = pageId } = {}) {
   const event = {
-    page_id: pageId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
+    page_id: accountId, psid, mid: "sale", sent_at: sent, claim_token: "claim",
     classification: { kind: "candidate", total: mayar ? 25 : 195, items: [{ code: "D01", size: "XL", quantity: 2 }] },
     order_id: existingOrder ? "order" : null,
   };
@@ -248,7 +249,7 @@ function workerFixture({ mayar = false, existingOrder = false, conflictingCity =
   const db = fakeDb(tables, async (method, args) => {
     if (method === "adora_reserve_label_removal") return reserveTestLabel(tables.adora_order_echo_inbox, args);
     if (method === "adora_claim_echo_once") {
-      assert.deepEqual(args, { p_page: pageId, p_psid: psid, p_mid: "sale" });
+      assert.deepEqual(args, { p_page: accountId, p_psid: psid, p_mid: "sale" });
       if (event.state && event.state !== "received") return { data: [] };
       event.claim_token = "claim";
       event.state = "processing";
@@ -280,6 +281,53 @@ function workerFixture({ mayar = false, existingOrder = false, conflictingCity =
   });
   return { db, ...graph, mid: event.mid, event, old, order, orderCalls: () => orderCalls };
 }
+
+test("Instagram orders share the claim and fulfillment flow, skip labels, and attempt one success notice", async () => {
+  for (const mayar of [false, true]) {
+    const accountId = "300";
+    const fixture = workerFixture({ mayar, repeat: true, accountId });
+    const notices = [];
+    let dispatches = 0;
+    const graph = {
+      request: async () => ({ id: pageId }),
+      async readInstagramConversation(scope) {
+        assert.deepEqual([scope.pageId, scope.instagramBusinessId, scope.igsid], [pageId, accountId, psid]);
+        const history = await fixture.graph.readConversation({ ...scope, psid });
+        return {
+          ...history, customerUsername: "test.customer", olderMessages: undefined,
+          messages: history.messages.map(row => row.from.id === pageId ? { ...row, from: { id: accountId } } : row),
+        };
+      },
+    };
+    const options = {
+      ...fixture, graph, pageId: accountId, psid, instagramPageId: pageId, createOrders: true, actor: "actor",
+      async sendMayar() { dispatches++; return "765432"; },
+      async notifyInstagramSuccess(details) {
+        assert.equal(fixture.event.state, "completed");
+        notices.push(details);
+        return { state: "unknown", code: "TELEGRAM_DELIVERY_UNKNOWN" };
+      },
+    };
+    await Promise.all([processNextEcho(options), processNextEcho(options)]);
+    assert.equal(fixture.orderCalls(), 1);
+    assert.equal(dispatches, mayar ? 1 : 0);
+    assert.equal(fixture.event.state, "completed");
+    assert.equal(fixture.event.label_id, undefined);
+    assert.equal(fixture.old.label_removed_at, undefined);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].username, "test.customer");
+    assert.equal(notices[0].code, mayar ? "765432" : "A1013");
+    assert.equal(fixture.event.result.telegramSuccessError, "TELEGRAM_DELIVERY_UNKNOWN");
+  }
+});
+
+test("Instagram notice uses an actual username or the unavailable marker and Tripoli time", () => {
+  const details = { code: "A1013", createdAt: "2026-12-07T23:45:00Z" };
+  const message = formatInstagramOrderSuccess({ ...details, username: "test.customer" });
+  assert.match(message, /@test\.customer/);
+  assert.match(message, /08\/12\/2026 - 01:45/);
+  assert.match(formatInstagramOrderSuccess(details), /غير متاح/);
+});
 
 test("the verified echo address wins over conflicting customer messages with the same customer phone", async () => {
   const fixture = workerFixture({ conflictingCity: true, echoAddress: "\nالفرناج" });
