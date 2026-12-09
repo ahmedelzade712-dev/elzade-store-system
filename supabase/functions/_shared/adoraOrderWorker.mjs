@@ -260,7 +260,7 @@ export async function cleanCompletedEchoLabels({ db, graph, graphFactory, pageId
   const scoped = query => psid === undefined ? query.eq("page_id", pageId) : pilotRows(query, { page_id: pageId, psid });
   const columns = "mid,psid,label_id,label_code";
   const completed = await read(scoped(db.from(INBOX).select(columns + ",orders!inner(status)"))
-    .eq("orders.status", "delivered").eq("state", "completed").not("label_id", "is", null)
+    .eq("orders.status", "delivered").in("state", ["completed", "review"]).not("label_id", "is", null)
     .is("label_removed_at", null).is("label_removal_attempted_at", null)
     .lte("completed_seen_at", new Date(now.getTime() - 20 * 86400000).toISOString())
     .order("completed_seen_at").limit(100), "CLEANUP_READ_FAILED");

@@ -505,6 +505,26 @@ test("maintenance does not revisit a removed order code even when a legacy make 
   assert.equal(fixture.event.label_removed_at, sent);
 });
 
+test("review after failed prior-label removal keeps newly confirmed label eligible for retention", async () => {
+  const fixture = workerFixture();
+  const attempts = [];
+  const graph = { ...fixture.graph, async removeOrderLabel(args) {
+    attempts.push(args.labelId);
+    if (args.labelId === "11") throw Error("LABEL_REMOVAL_UNCONFIRMED");
+    return fixture.graph.removeOrderLabel(args);
+  } };
+  await processNextEcho({ ...fixture, graph, pageId, psid, createOrders: true, actor: "actor" });
+  assert.equal(fixture.event.state, "review");
+  assert.equal(fixture.event.failure_stage, "old_label");
+  assert.equal(fixture.event.result.labelAttachment.state, "confirmed");
+  fixture.event.orders = { status: "delivered" };
+  fixture.event.completed_seen_at = "2026-11-01T00:00:00Z";
+  await cleanCompletedEchoLabels({ ...fixture, graph, pageId, psid, now: new Date("2026-11-21T00:00:00Z") });
+  assert.ok(fixture.event.label_removed_at);
+  assert.equal(fixture.event.state, "review");
+  assert.deepEqual(attempts, ["11", "14"]);
+});
+
 test("daily cleanup reserves a failed removal once across concurrent runs and the following day", async () => {
   const fixture = workerFixture();
   await processNextEcho({ ...fixture, pageId, psid, createOrders: true, actor: "actor" });
