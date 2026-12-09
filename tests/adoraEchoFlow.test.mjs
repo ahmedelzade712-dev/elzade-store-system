@@ -176,7 +176,7 @@ function fakeDb(tables, rpc) {
 function graphFixture({ text = candidateText, address = "طرابلس الفرناج", attached = [], conflictingCity = false, secondPhone = false, repeat = false } = {}) {
   const calls = [];
   const labels = [{ id: "12", page_label_name: "make order" }, ...attached];
-  const pageLabels = [{ id: "14", page_label_name: "A1013" }, { id: "15", page_label_name: "765432" }];
+  const pageLabels = [...attached];
   const graph = createGraphClient({
     token: "test-graph-token",
     async fetchImpl(input, init) {
@@ -198,8 +198,14 @@ function graphFixture({ text = candidateText, address = "طرابلس الفرن
           { id: "old", created_time: "2026-11-20T10:12:00Z", from: { id: psid }, message: repeat ? "0912345678 " + address : "0944444444 مصراتة" },
         ] });
       }
-      if (path === psid + "/custom_labels") return Response.json({ data: labels });
-      if (path === pageId + "/custom_labels") return Response.json({ data: pageLabels });
+      if (path === psid + "/custom_labels") assert.fail("customer label reads are unsupported");
+      if (path === pageId + "/custom_labels") {
+        if (init.method === "GET") return Response.json({ data: pageLabels });
+        const page_label_name = new URLSearchParams(init.body).get("page_label_name");
+        const id = page_label_name === "765432" ? "15" : "14";
+        pageLabels.push({ id, page_label_name });
+        return Response.json({ id });
+      }
       const labelId = path.split("/")[0];
       if (init.method === "POST") {
         assert.equal(new URLSearchParams(init.body).get("user"), psid);
@@ -436,9 +442,10 @@ test("Tripoli creates once, verifies new label, then removes only the recorded o
   assert.equal(fixture.event.state, "completed");
   assert.ok(fixture.old.label_removed_at);
   assert.deepEqual(fixture.labels.map((label) => label.page_label_name), ["make order", "A9000", "A1013"]);
-  const posted = fixture.calls.findIndex(([method]) => method === "POST");
+  const posted = fixture.calls.findIndex(([method, path]) => method === "POST" && path === "14/label");
   const deleted = fixture.calls.findIndex(([method]) => method === "DELETE");
-  assert.deepEqual(fixture.calls.slice(posted + 1, deleted), [["GET", psid + "/custom_labels"], ["GET", psid + "/custom_labels"]]);
+  assert.ok(posted >= 0 && posted < deleted);
+  assert.equal(fixture.event.result.labelAttachment.state, "confirmed");
 });
 
 test("Mayar shipment or persistence failures end in review and notify once", async () => {
@@ -525,11 +532,17 @@ test("validation, ERP insertion, label creation and label attachment each end af
     let labelAttempts = 0;
     const options = { ...fixture, pageId, psid, createOrders: true, actor: "actor",
       notify: alert => alerts.push(alert),
-      graph: { ...fixture.graph, async ensureOrderLabel({ onStep }) {
-        labelAttempts++;
-        onStep(stage);
-        throw Error("GRAPH_ERROR_503_1");
-      } },
+      graph: { ...fixture.graph,
+        async createOrderLabel() {
+          if (stage === "label_create") { labelAttempts++; throw Error("GRAPH_ERROR_503_1"); }
+          return "14";
+        },
+        async attachOrderLabel() {
+          labelAttempts++;
+          assert.deepEqual(fixture.event.result.labelAttachment, { labelId: "14", state: "pending" });
+          throw Error("GRAPH_ERROR_503_1");
+        },
+      },
     };
     assert.equal(await processNextEcho(options), true);
     assert.equal(await processNextEcho(options), false);
@@ -537,6 +550,10 @@ test("validation, ERP insertion, label creation and label attachment each end af
     assert.equal(fixture.event.failure_stage, stage);
     assert.equal(alerts.length, 1);
     assert.equal(labelAttempts, stage.startsWith("label_") ? 1 : 0);
+    if (stage === "label_attach") {
+      assert.equal(fixture.event.result.labelAttachment.state, "uncertain");
+      assert.equal(fixture.event.label_id, undefined);
+    }
   }
 });
 
@@ -636,5 +653,25 @@ test("a failed old-label removal ends without creating the order or shipment aga
   assert.equal(removals, 1);
   assert.equal(shipments, 1);
   assert.equal(fixture.orderCalls(), 0);
-  assert.equal(fixture.calls.filter(([method]) => method === "POST").length, 1);
+  assert.equal(fixture.calls.filter(([method, path]) => method === "POST" && path.endsWith("/label")).length, 1);
+});
+
+test("a matching Page label without recorded ownership is never adopted", async () => {
+  const seen = [];
+  const graph = createGraphClient({ token: "fixture", async fetchImpl(url, { method }) {
+    seen.push([method, new URL(url).pathname]);
+    return Response.json({ data: [{ id: "99", page_label_name: "A1013" }] });
+  } });
+  await assert.rejects(graph.createOrderLabel({ pageId, orderCode: "A1013" }), /PAGE_LABEL_ALREADY_EXISTS_WITHOUT_OWNERSHIP/);
+  assert.deepEqual(seen, [["GET", "/v27.0/100/custom_labels"]]);
+});
+
+test("a recorded attachment is not marked removed without explicit Meta success", async () => {
+  const seen = [];
+  const graph = createGraphClient({ token: "fixture", async fetchImpl(url, { method }) {
+    seen.push([method, new URL(url).pathname]);
+    return Response.json({ success: false });
+  } });
+  await assert.rejects(graph.removeOrderLabel({ psid, labelId: "99", orderCode: "A1013" }), /LABEL_REMOVAL_UNCONFIRMED/);
+  assert.deepEqual(seen, [["DELETE", "/v27.0/99/label"]]);
 });

@@ -77,6 +77,9 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   const person=thread.participants?.data?.find(p=>p.id===psid);
   return typeof person?.name==="string"&&person.name.trim()?person.name.trim():null;
  }
+ function instagramUsername(value){
+  return typeof value==="string"&&/^[A-Za-z0-9._]{1,30}$/.test(value)?value:null;
+ }
  async function readCustomerName({pageId,psid}){
   const signal=AbortSignal.timeout(4000);
   const thread=await findConversation(pageId,psid,signal);
@@ -89,8 +92,9 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
   if(!mid)throw Error("INVALID_CONVERSATION_REQUEST");
   onStep("preview_meta_conversations_lookup");
   const thread=await findConversation(pageId,psid,undefined,platform,businessId);
-  const customerName=participantName(thread,psid);
-  if(requireCustomerName&&!customerName)throw Error("CUSTOMER_NAME_MISSING");
+  let customerName=participantName(thread,psid);
+  const instagram=platform==="instagram";
+  if(!instagram&&requireCustomerName&&!customerName)throw Error("CUSTOMER_NAME_MISSING");
   const boundary=previousSaleAt?Date.parse(previousSaleAt):null;
   if(boundary!==null&&!Number.isFinite(boundary))throw Error("INVALID_SALE_BOUNDARY");
   onStep("preview_meta_messages");
@@ -105,7 +109,23 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    return priorIndex>=0&&ts.at(-1)<ts[priorIndex];
   }});
   if(!messages.complete)throw Error("SALE_HISTORY_LIMIT");
-  if(!messages.data.some(x=>x.id===mid&&x.from?.id===businessId))throw Error("SALE_MID_NOT_VERIFIED");
+  const anchor=messages.data.find(x=>x.id===mid&&x.from?.id===businessId);
+  if(!anchor)throw Error("SALE_MID_NOT_VERIFIED");
+  let customerUsername=null;
+  if(instagram){
+   const customerMessages=messages.data.filter(x=>x.from?.id===psid&&Date.parse(x.created_time)<=Date.parse(anchor.created_time));
+   customerUsername=instagramUsername(thread.participants.data.find(p=>p.id===psid)?.username)
+    ??customerMessages.map(x=>instagramUsername(x.from.username)).find(Boolean)??null;
+   if(!customerName&&!customerUsername){
+    const known=customerMessages.find(x=>typeof x.id==="string"&&/^[A-Za-z0-9_-]+$/.test(x.id));
+    if(known){
+     const detail=await request(known.id,{fields:"id,from"});
+     if(detail.id===known.id&&detail.from?.id===psid)customerUsername=instagramUsername(detail.from.username);
+    }
+   }
+   customerName??=customerUsername;
+   if(requireCustomerName&&!customerName)throw Error("CUSTOMER_NAME_MISSING");
+  }
   async function* olderMessages(){
    yield* messages.data;
    if(!messages.remainder)return;
@@ -122,9 +142,8 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    }
    throw Error("CONTACT_HISTORY_LIMIT");
   }
-  const username=platform==="instagram"?thread.participants.data.find(p=>p.id===psid)?.username:null;
   return {conversationId:thread.id,customerName,messages:messages.data,historyComplete:true,olderMessages,
-   ...(platform==="instagram"?{customerUsername:/^[A-Za-z0-9._]{1,30}$/.test(username??"")?username:null}:{})};
+   ...(instagram?{customerUsername}:{})};
  }
  function readConversation(scope){
   return readConversationForPlatform(scope,"messenger",scope.pageId);
@@ -134,56 +153,27 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
      typeof igsid!=="string"||!/^\d+$/.test(igsid))throw Error("INVALID_CONVERSATION_REQUEST");
   return readConversationForPlatform({...options,pageId,psid:igsid},"instagram",instagramBusinessId);
  }
- async function readLabels(psid){
-  const r=await readPages(psid+"/custom_labels",{fields:"id,page_label_name",limit:100},{maxPages:20});
-  if(!r.complete)throw Error("LABEL_LIST_INCOMPLETE");
-  return r.data;
+ async function createOrderLabel({pageId,orderCode}){
+  if(!/^\d+$/.test(pageId)||!orderCodePattern.test(orderCode))throw Error("INVALID_LABEL_REQUEST");
+  const list=await readPages(pageId+"/custom_labels",{fields:"id,page_label_name",limit:100},{maxPages:20});
+  if(!list.complete)throw Error("PAGE_LABEL_LIST_INCOMPLETE");
+  const matching=list.data.filter(x=>x.page_label_name===orderCode);
+  if(matching.length>1)throw Error("PAGE_LABEL_AMBIGUOUS");
+  if(matching.length)throw Error("PAGE_LABEL_ALREADY_EXISTS_WITHOUT_OWNERSHIP");
+  const created=await request(pageId+"/custom_labels",{page_label_name:orderCode},"POST");
+  if(typeof created?.id!=="string"||!/^\d+$/.test(created.id))throw Error("LABEL_ID_MISSING");
+  return created.id;
  }
- async function ensureOrderLabel({pageId,psid,orderCode,oldLabelId=null,onStep=()=>{}}){
-  if(!/^\d+$/.test(pageId)||!/^\d+$/.test(psid)||!orderCodePattern.test(orderCode))throw Error("INVALID_LABEL_REQUEST");
-  const current=await readLabels(psid),attached=current.filter(x=>x.page_label_name===orderCode);
-  if(attached.length>1)throw Error("ATTACHED_LABEL_AMBIGUOUS");
-  let id=attached[0]?.id;
-  if(!id){
-   const list=await readPages(pageId+"/custom_labels",{fields:"id,page_label_name",limit:100},{maxPages:20});
-   if(!list.complete)throw Error("PAGE_LABEL_LIST_INCOMPLETE");
-   const matching=list.data.filter(x=>x.page_label_name===orderCode);
-   if(matching.length>1)throw Error("PAGE_LABEL_AMBIGUOUS");
-   id=matching[0]?.id;
-   if(!id){
-    onStep("label_create");
-    const created=await request(pageId+"/custom_labels",{page_label_name:orderCode},"POST");id=created?.id;
-   }
-   if(typeof id!=="string"||!/^\d+$/.test(id))throw Error("LABEL_ID_MISSING");
-   onStep("label_attach");
-   const applied=await request(id+"/label",{user:psid},"POST");
-   if(applied?.success!==true)throw Error("LABEL_ATTACH_UNCONFIRMED");
-  }
-  onStep("label_verify");
-  let verified=await readLabels(psid);
-  if(!verified.some(x=>x.id===id&&x.page_label_name===orderCode))throw Error("NEW_LABEL_NOT_VERIFIED");
-  if(oldLabelId&&oldLabelId!==id&&verified.some(x=>x.id===oldLabelId)){
-   const old=verified.find(x=>x.id===oldLabelId);
-   if(!orderCodePattern.test(old.page_label_name??""))throw Error("OLD_LABEL_NOT_ORDER_CODE");
-   const removed=await request(oldLabelId+"/label",{user:psid},"DELETE");
-   if(removed?.success!==true)throw Error("OLD_LABEL_REMOVE_UNCONFIRMED");
-   verified=await readLabels(psid);
-   if(verified.some(x=>x.id===oldLabelId)||!verified.some(x=>x.id===id&&x.page_label_name===orderCode))throw Error("OLD_LABEL_REMOVE_NOT_VERIFIED");
-  }
-  return {labelId:id,verified:true};
- }
- async function removeTrackedLabel({psid,labelId,name}){
-  const labels=await readLabels(psid);
-  const attached=labels.find(label=>label.id===labelId);
-  if(!attached)return true;
-  if(attached.page_label_name!==name||!/^\d+$/.test(labelId))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
-  await request(labelId+"/label",{user:psid},"DELETE");
-  if((await readLabels(psid)).some(label=>label.id===labelId))throw Error("LABEL_REMOVAL_NOT_VERIFIED");
-  return true;
+ async function attachOrderLabel({psid,labelId}){
+  if(!/^\d+$/.test(psid)||!/^\d+$/.test(labelId))throw Error("INVALID_LABEL_REQUEST");
+  const applied=await request(labelId+"/label",{user:psid},"POST");
+  if(applied?.success!==true)throw Error("LABEL_ATTACH_UNCONFIRMED");
  }
  async function removeOrderLabel({psid,labelId,orderCode}){
-  if(!orderCodePattern.test(orderCode))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
-  return removeTrackedLabel({psid,labelId,name:orderCode});
+  if(!/^\d+$/.test(psid)||!/^\d+$/.test(labelId)||!orderCodePattern.test(orderCode))throw Error("LABEL_OWNERSHIP_NOT_VERIFIED");
+  const removed=await request(labelId+"/label",{user:psid},"DELETE");
+  if(removed?.success!==true)throw Error("LABEL_REMOVAL_UNCONFIRMED");
+  return true;
  }
- return {request,readConversation,readInstagramConversation,readCustomerName,readLabels,ensureOrderLabel,removeOrderLabel};
+ return {request,readConversation,readInstagramConversation,readCustomerName,createOrderLabel,attachOrderLabel,removeOrderLabel};
 }

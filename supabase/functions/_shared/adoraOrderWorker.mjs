@@ -59,6 +59,7 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
   }
 
   let stage = "configuration";
+  let attachment = null;
   try {
     if (event.classification?.kind === "cancel") {
       if (instagramPageId !== null) {
@@ -213,24 +214,22 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
     if (!newer.length && !event.label_removed_at) {
       let labelId = event.label_id;
       if (!labelId) {
-        if (!event.label_code) {
-          const attached = await graphClient.readLabels(psid);
-          if (attached.some((label) => label.page_label_name === labelCode)) {
-            await finish("review", "LABEL_ALREADY_ATTACHED_WITHOUT_OWNERSHIP", stage);
-            return true;
-          }
-          await save({ label_code: labelCode });
-        } else if (event.label_code !== labelCode) {
-          await finish("review", "LABEL_CODE_CHANGED", stage);
+        if (event.label_code) {
+          await finish("review", "LABEL_OPERATION_ALREADY_RESERVED", stage);
           return true;
         }
-        const verified = await graphClient.ensureOrderLabel({
-          pageId, psid, orderCode: labelCode, onStep: (step) => { stage = step; },
-        });
-        labelId = verified.labelId;
-        await save({ label_id: labelId, label_code: labelCode });
-      } else if (!(await graphClient.readLabels(psid)).some((label) => label.id === labelId && label.page_label_name === labelCode)) {
-        throw Error("RECORDED_LABEL_NOT_ATTACHED");
+        stage = "label_create";
+        attachment = { state: "creation_reserved" };
+        await save({ label_code: labelCode, result: { labelAttachment: attachment } });
+        labelId = await graphClient.createOrderLabel({ pageId, orderCode: labelCode });
+        stage = "label_attach";
+        attachment = { labelId, state: "pending" };
+        await save({ result: { labelAttachment: attachment } });
+        await graphClient.attachOrderLabel({ psid, labelId });
+        attachment = { labelId, state: "confirmed" };
+        await save({ label_id: labelId, result: { labelAttachment: attachment } });
+      } else if (event.label_code !== labelCode) {
+        throw Error("LABEL_CODE_CHANGED");
       }
 
       stage = "old_label";
@@ -248,9 +247,11 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
       }
     }
 
-    await finish("completed", null, null, { previewOnly: false });
+    await finish("completed", null, null, { previewOnly: false, ...(attachment ? { labelAttachment: attachment } : {}) });
   } catch (error) {
-    await finish("review", failureReason(error), stage);
+    const uncertain = stage === "label_attach" && attachment?.state === "pending"
+      ? { labelAttachment: { ...attachment, state: "uncertain" } } : undefined;
+    await finish("review", failureReason(error), stage, uncertain);
   }
   return true;
 }
