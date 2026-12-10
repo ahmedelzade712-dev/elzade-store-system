@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { createHmac } from "node:crypto";
 import { createEchoWebhook } from "../supabase/functions/_shared/adoraOrderWebhook.mjs";
 import { createGraphClient } from "../supabase/functions/_shared/adoraOrderGraph.mjs";
-import { processNextEcho, cleanCompletedEchoLabels } from "../supabase/functions/_shared/adoraOrderWorker.mjs";
+import { processNextEcho, cleanCompletedEchoLabels, removePurgedEchoLabel } from "../supabase/functions/_shared/adoraOrderWorker.mjs";
 import { formatInstagramOrderSuccess } from "../supabase/functions/_shared/adoraTelegram.mjs";
+import { classifyAdoraEcho } from "../supabase/functions/_shared/adoraOrderIntake.mjs";
 
 const pageId = "100";
 const psid = "200";
@@ -148,6 +149,7 @@ function fakeDb(tables, rpc) {
         select() { return query; },
         update(values) { patch = values; return query; },
         eq(key, value) { filters.push((row) => key === "orders.status" ? row.orders?.status === value : row[key] === value); return query; },
+        neq(key, value) { filters.push((row) => row[key] !== value); return query; },
         or(value) {
           const numbers = value.match(/\d+/g);
           filters.push((row) => numbers.includes(row.phone) || numbers.includes(row.phone2));
@@ -162,6 +164,7 @@ function fakeDb(tables, rpc) {
         limit(value) { cap = value; return query; },
         order() { return query; },
         single() { single = true; return query; },
+        maybeSingle() { single = true; return query; },
         async then(resolve) {
           const rows = tables[table].filter((row) => filters.every((filter) => filter(row))).slice(0, cap);
           if (patch) rows.forEach((row) => Object.assign(row, patch));
@@ -285,7 +288,7 @@ function workerFixture({ mayar = false, existingOrder = false, conflictingCity =
     address: mayar ? "بنغازي الليثي" : "طرابلس الفرناج",
     attached: [{ id: "11", page_label_name: "A1012" }, { id: "19", page_label_name: "A9000" }],
   });
-  return { db, ...graph, mid: event.mid, event, old, order, orderCalls: () => orderCalls };
+  return { db, tables, ...graph, mid: event.mid, event, old, order, orderCalls: () => orderCalls };
 }
 
 test("Instagram orders share the claim and fulfillment flow, skip labels, and attempt one success notice", async () => {
@@ -505,6 +508,38 @@ test("maintenance does not revisit a removed order code even when a legacy make 
   assert.equal(fixture.event.label_removed_at, sent);
 });
 
+test("manual purge attempts its tracked Messenger removal immediately and shares the daily reservation", async () => {
+  for (const fail of [false, true]) {
+    const fixture = workerFixture();
+    const match = { page_id: pageId, psid, state: "purged", mid: "purged-order", purged_order_id: "deleted-order",
+      label_id: "11", label_code: "A1012" };
+    const newer = { page_id: pageId, psid, state: "completed", mid: "newer", label_id: "19", label_code: "A9000" };
+    const unrelated = { ...match, page_id: "instagram-business", mid: "instagram", purged_order_id: "instagram-order" };
+    const rows = [match, newer, unrelated];
+    const db = fakeDb({ adora_order_echo_inbox: rows }, (method, args) => {
+      assert.equal(method, "adora_reserve_label_removal");
+      return reserveTestLabel(rows, args);
+    });
+    const attempts = [];
+    const alerts = [];
+    const graph = { ...fixture.graph, async removeOrderLabel(args) {
+      attempts.push(args.labelId);
+      if (fail) throw Error("LABEL_REMOVAL_UNCONFIRMED");
+      return fixture.graph.removeOrderLabel(args);
+    } };
+    const options = { db, graphFactory: () => graph, pageId, orderId: "deleted-order", notify: alert => alerts.push(alert) };
+    await Promise.all([removePurgedEchoLabel(options), cleanCompletedEchoLabels(options)]);
+    await removePurgedEchoLabel(options);
+    assert.deepEqual(attempts, ["11"]);
+    assert.equal(Boolean(match.label_removed_at), !fail);
+    assert.equal(match.state, "purged");
+    assert.equal(alerts.length, fail ? 1 : 0);
+    if (fail) assert.equal(match.reason, "LABEL_REMOVAL_UNCONFIRMED");
+    assert.equal(newer.label_removal_attempted_at, undefined);
+    assert.equal(unrelated.label_removal_attempted_at, undefined);
+  }
+});
+
 test("review after failed prior-label removal keeps newly confirmed label eligible for retention", async () => {
   const fixture = workerFixture();
   const attempts = [];
@@ -694,4 +729,89 @@ test("a recorded attachment is not marked removed without explicit Meta success"
   } });
   await assert.rejects(graph.removeOrderLabel({ psid, labelId: "99", orderCode: "A1013" }), /LABEL_REMOVAL_UNCONFIRMED/);
   assert.deepEqual(seen, [["DELETE", "/v27.0/99/label"]]);
+});
+
+test("verified sale edits reuse inventory and original ownership across successive commands and cancellation", async () => {
+  for(const instagram of [false,true]){
+    const account=instagram?"300":pageId;
+    const owner={mid:"original",page_id:account,psid,sent_at:"2026-12-07T11:00:00Z",state:"completed",
+      classification:{kind:"candidate"},order_id:"order",label_id:instagram?null:"14",label_code:"A1013"};
+    const booked={id:"order",status:"new",printed_at:null,store_id:"store",total_amount:180,shipping_fee:15,courier_id:"courier",
+      adora_mutation_revision:0,customers:{cities:{name:"طرابلس (خاصة)"},areas:{name:"الفرناج"}},
+      order_items:[{variant_id:"variant",quantity:2}]};
+    const tables={adora_order_echo_inbox:[owner],orders:[booked],
+      cities:[{id:"city",name:"طرابلس (خاصة)",is_active:true}],
+      areas:[{id:"far",city_id:"city",name:"الفرناج",is_active:true},{id:"taj",city_id:"city",name:"تاجوراء",is_active:true}],
+      agent_product_codes:[{code:"D01",product_id:"product",color_name:"black",is_active:true}],
+      products:[{id:"product",store_id:"store",is_active:true}],
+      product_variants:[{id:"variant",store_id:"store",product_id:"product",color:"black",size:"XL",is_active:true,stock_quantity:0,sale_price:90,cost_price:30}],
+      stores:[{id:"store",name:"Adora",is_active:true}]};
+    const messages=[{id:owner.mid,from:{id:account},message:"الاجمالي 195 د\nD01/xl/2",created_time:owner.sent_at}];
+    const changes=[],removals=[];
+    const db=fakeDb(tables,(method,args)=>{
+      const e=tables.adora_order_echo_inbox.find(row=>row.mid===args.p_mid);
+      if(method==="adora_claim_echo_once"){
+        if(e.state!=="received")return {data:[]};
+        Object.assign(e,{state:"processing",claim_token:"claim"});
+        return {data:[structuredClone(e)]};
+      }
+      if(method==="adora_apply_claimed_order_edit"){
+        assert.equal(args.p_order_id,owner.order_id);
+        assert.equal(args.p_expected_revision,booked.adora_mutation_revision++);
+        changes.push(args.p_patch);
+        if(args.p_patch.cart)booked.order_items=args.p_patch.cart.map(({variant_id,quantity})=>({variant_id,quantity}));
+        Object.assign(e,{state:"completed",result:{modifiedSaleMid:owner.mid},claim_token:null});
+        return {data:e.result};
+      }
+      if(method==="adora_cancel_echo_order"){
+        const latest=tables.adora_order_echo_inbox.find(row=>row.mid===args.p_sale_mid);
+        assert.equal(latest.result.modifiedSaleMid,owner.mid);
+        owner.state="purged";
+        owner.order_id=null;
+        return {data:{cancelledSaleMid:owner.mid,orderCode:"A1013"}};
+      }
+      if(method==="adora_reserve_label_removal")return reserveTestLabel(tables.adora_order_echo_inbox,args);
+      assert.fail("unexpected RPC "+method);
+    });
+    const conversation=()=>({messages,historyComplete:true});
+    const graph={request:async()=>({id:pageId}),readConversation:conversation,readInstagramConversation:conversation,
+      async removeOrderLabel({labelId}){removals.push(labelId);}};
+    for(const [minute,text] of ["تعديل\nD01/xl/2","تعديل\n0914456789","تعديل\nتاجوراء","الاجمالي 105 د بتوصيل\nD01/xl","تم الغي الطلب"].entries()){
+      const mid="action-"+minute, sentAt="2026-12-07T11:0"+(minute+1)+":00Z";
+      const event={mid,page_id:account,psid,sent_at:sentAt,state:"received",classification:classifyAdoraEcho(text)};
+      tables.adora_order_echo_inbox.push(event);
+      messages.unshift({id:mid,from:{id:account},message:text,created_time:sentAt});
+      assert.equal(await processNextEcho({db,graph,pageId:account,psid,mid,instagramPageId:instagram?pageId:null,
+        createOrders:true,actor:"actor",sendMayar:()=>assert.fail("no re-dispatch")}),true);
+      assert.equal(event.state,"completed",event.reason);
+    }
+    assert.equal(changes[0].productsTotal,180);
+    assert.deepEqual(changes[1],{phone:"0914456789"});
+    assert.equal(changes[2].areaId,"taj");
+    assert.equal(changes[3].productsTotal,90);
+    assert.equal(changes[3].cart[0].quantity,1);
+    assert.deepEqual(removals,instagram?[]:["14"]);
+    assert.equal(owner.state,"purged");
+  }
+});
+
+test("an eligible total creates a fresh order after the verified predecessor leaves the editable stage",async()=>{
+  for(const state of [{status:"delivered",printed_at:null},{status:"new",printed_at:"2026-11-21T10:15:00Z"}]){
+    const fixture=workerFixture({repeat:true});
+    Object.assign(fixture.old,{classification:{kind:"candidate"},state:"completed",order_id:"older-order"});
+    fixture.tables.customers.push({id:"customer",phone:"0912345678"});
+    fixture.tables.orders.push({id:"older-order",customer_id:"customer",...state});
+    let plans=0;
+    const rpc=fixture.db.rpc;
+    fixture.db.rpc=(method,args)=>{
+      if(method==="adora_create_echo_order"){
+        assert.equal(args.p_order.closedOrderId,state.printed_at?"older-order":undefined);
+        plans++;
+      }
+      return rpc(method,args);
+    };
+    await processNextEcho({...fixture,pageId,psid,createOrders:true,actor:"actor",sendMayar:()=>assert.fail("private order")});
+    assert.equal(fixture.event.state,"completed",fixture.event.reason);
+    assert.equal(plans,1);
+  }
 });

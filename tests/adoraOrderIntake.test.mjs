@@ -1,9 +1,19 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {classifySaleText,collectOrderEchoes} from "../supabase/functions/_shared/adoraOrderIntake.mjs";
+import {classifyAdoraEcho,classifySaleText,collectOrderEchoes} from "../supabase/functions/_shared/adoraOrderIntake.mjs";
 import {extractContact} from "../supabase/functions/_shared/adoraOrderContact.mjs";
 import {planAmounts,shippingRate} from "../supabase/functions/_shared/adoraOrderPricing.mjs";
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+test("outgoing edit commands distinguish full cart, phone and destination without persisting contact text",()=>{
+  assert.deepEqual(classifyAdoraEcho("تعديل\nD04/m\nV03/xl/2"), {
+    kind:"modify",target:"products",items:[{code:"D04",size:"M",quantity:1},{code:"V03",size:"XL",quantity:2}],
+  });
+  assert.equal(classifyAdoraEcho("تعديل\nالإجمالي 240 د\nA01/xl").total,240);
+  assert.deepEqual(classifyAdoraEcho("تعديل\n0914456789"),{kind:"modify",target:"phone"});
+  assert.deepEqual(classifyAdoraEcho("تعديل\nتاجوراء"),{kind:"modify",target:"address"});
+  assert.equal(classifyAdoraEcho("تعديل\nA01/xl/0").kind,"review");
+});
 const page="123",psid="456",event={"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}};
 const envelope={"object":"page","entry":[{"id":"123","messaging":[{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"normal","text":"وعليكم السلام"}},{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"img","attachments":[{"type":"image"}]}},{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}},{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":false,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}},{"sender":{"id":"456"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}}]},{"id":"999","messaging":[{"sender":{"id":"123"},"recipient":{"id":"456"},"timestamp":1795955400000,"message":{"is_echo":true,"mid":"m_sale","text":"الاجمالي 465 د\nD01/xl/1\nD02/m/1"}}]}]};
 const cases=[

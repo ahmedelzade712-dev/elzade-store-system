@@ -1,5 +1,5 @@
 import { prepareSalePreview } from "./adoraOrderPreview.mjs";
-import { classifySaleText } from "./adoraOrderIntake.mjs";
+import { classifyAdoraEcho, classifySaleText } from "./adoraOrderIntake.mjs";
 
 const INBOX = "adora_order_echo_inbox";
 
@@ -38,6 +38,26 @@ async function reserveRemoval(db, scope, mid) {
   }), "LABEL_REMOVAL_RESERVATION_FAILED");
 }
 
+async function editablePredecessor(db,event){
+  const fields="mid,sent_at,state,order_id,classification,result";
+  const previous=await read(pilotRows(db.from(INBOX).select(fields),event)
+    .lt("sent_at",event.sent_at).order("sent_at",{ascending:false}).limit(50),"ORDER_HISTORY_FAILED");
+  const relevant=previous.filter(row=>["candidate","modify","review"].includes(row.classification?.kind))
+    .sort((a,b)=>Date.parse(b.sent_at)-Date.parse(a.sent_at));
+  const latest=relevant[0];
+  if(!latest)return previous.length===50?{reason:"ADORA_ORDER_HISTORY_INCOMPLETE"}:{};
+  if(latest.sent_at===relevant[1]?.sent_at)return {reason:"ADORA_EDIT_TARGET_NOT_VERIFIED"};
+  const owner=latest.state==="completed"&&latest.result?.modifiedSaleMid
+    ?await read(pilotRows(db.from(INBOX).select(fields),event).eq("mid",latest.result.modifiedSaleMid).single(),"ORDER_HISTORY_FAILED")
+    :latest;
+  if(owner.state==="purged")return {};
+  if(!owner.order_id||!["completed","review"].includes(owner.state))return {reason:"ADORA_PREVIOUS_ORDER_UNRESOLVED"};
+  const order=await read(db.from("orders").select("id,status,printed_at,store_id,total_amount,shipping_fee,courier_id,mayar_shipping_included,adora_mutation_revision,customers(cities(name),areas(name)),order_items(variant_id,quantity)")
+    .eq("id",owner.order_id).single(),"ORDER_HISTORY_FAILED");
+  if(!order)return {reason:"ADORA_EDIT_TARGET_NOT_VERIFIED"};
+  return order.status==="new"&&!order.printed_at?{order}:{closedOrderId:order.printed_at?order.id:null};
+}
+
 export async function processNextEcho({ db, graph = null, graphFactory = null, pageId, psid, mid, instagramPageId = null, createOrders = false, actor, sendMayar, privateTripoliOnly = false, notify = async () => {}, notifyInstagramSuccess = null }) {
   const [event] = await read(db.rpc("adora_claim_echo_once", { p_page: pageId, p_psid: psid, p_mid: mid }), "CLAIM_FAILED");
   if (!event) return false;
@@ -62,18 +82,16 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
   let attachment = null;
   try {
     if (event.classification?.kind === "cancel") {
-      if (instagramPageId !== null) {
-        await finish("review", "INSTAGRAM_CANCELLATION_UNSUPPORTED", "cancel_order");
-        return true;
-      }
       stage = "cancel_order";
       let graphClient = graph;
       let result = event.result;
       // The cancellation RPC persists its result in the same transaction as the purge.
       if (!result?.cancelledSaleMid) {
         graphClient ??= graphFactory();
-        if ((await graphClient.request("me", { fields: "id" })).id !== event.page_id) throw Error("META_TOKEN_PAGE_MISMATCH");
-        const history = await graphClient.readConversation({ pageId, psid, mid: event.mid, requireCustomerName: false });
+        if ((await graphClient.request("me", { fields: "id" })).id !== (instagramPageId??event.page_id)) throw Error("META_TOKEN_PAGE_MISMATCH");
+        const history = instagramPageId===null
+          ? await graphClient.readConversation({ pageId, psid, mid: event.mid, requireCustomerName: false })
+          : await graphClient.readInstagramConversation({pageId:instagramPageId,instagramBusinessId:pageId,igsid:psid,mid:event.mid,requireCustomerName:false});
         const anchor = history.messages.find(message => message.id === event.mid && message.from?.id === pageId);
         const time = Date.parse(anchor?.created_time);
         if (!history.historyComplete || classifySaleText(anchor?.message).kind !== "cancel" ||
@@ -82,7 +100,7 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
           return true;
         }
         const sales = history.messages.filter(message => message.from?.id === pageId &&
-          ["candidate", "review"].includes(classifySaleText(message.message).kind));
+          ["candidate", "review","modify"].includes(classifyAdoraEcho(message.message).kind));
         const prior = sales.filter(message => Date.parse(message.created_time) < time)
           .sort((a, b) => Date.parse(b.created_time) - Date.parse(a.created_time));
         if (!prior.length || sales.some(message => Date.parse(message.created_time) === time) ||
@@ -102,6 +120,10 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
           return true;
         }
         result = await read(response, "CANCELLATION_FAILED");
+      }
+      if(instagramPageId!==null){
+        await finish("completed",null,null,result);
+        return true;
       }
       stage = "label_cleanup";
       const sale = await read(pilotRows(db.from(INBOX).select("mid,label_id,label_code,label_removed_at"), event)
@@ -138,13 +160,31 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
         await finish("review", "NEWER_SALE_ALREADY_ORDERED", stage);
         return true;
       }
+      const {order:editOrder,closedOrderId,reason:editReason}=await editablePredecessor(db,event);
+      if(editReason||(event.classification?.kind==="modify"&&!editOrder)){
+        await finish("review",editReason??"ADORA_ORDER_NOT_EDITABLE","order_edit");
+        return true;
+      }
       const preview = await prepareSalePreview({
-        db, graph: graphClient, event, instagramPageId, includeOrder: createOrders, privateTripoliOnly,
+        db, graph: graphClient, event, editOrder:editOrder??null, closedOrderId, instagramPageId, includeOrder: createOrders, privateTripoliOnly,
         onClassification: (classification) => save({ classification }),
         onStep: (step) => { stage = step; },
       });
       if (preview.state !== "dry_run_ready" || !createOrders) {
         await finish(preview.state, preview.reason, preview.reason ? stage : null, preview.result);
+        return true;
+      }
+      if(editOrder){
+        stage="order_edit";
+        const mutation=await db.rpc("adora_apply_claimed_order_edit",{
+          p_page:event.page_id,p_mid:event.mid,p_claim:event.claim_token,p_order_id:editOrder.id,p_actor:actor,
+          p_expected_revision:editOrder.adora_mutation_revision,p_patch:preview.patch,
+        });
+        if(mutation.error?.code==="P0001"){
+          await finish("review",failureReason(mutation.error),stage);
+          return true;
+        }
+        await read(mutation,"ORDER_EDIT_FAILED");
         return true;
       }
 
@@ -290,5 +330,23 @@ export async function cleanCompletedEchoLabels({ db, graph, graphFactory, pageId
         await notifyFailure(details => notify(details, scope.psid), event.mid, "label_cleanup", reason);
       }
     }
+  }
+}
+
+export async function removePurgedEchoLabel({ db, graphFactory, pageId, orderId, notify = async () => {} }) {
+  const event = await read(db.from(INBOX).select("mid,page_id,psid,label_id,label_code,label_removed_at,label_removal_attempted_at")
+    .eq("page_id", pageId).eq("purged_order_id", orderId).eq("state", "purged").maybeSingle(), "PURGED_LABEL_READ_FAILED");
+  if (!event?.label_id || event.label_removed_at || event.label_removal_attempted_at) return;
+  if (!await reserveRemoval(db, event, event.mid)) return;
+  const update = values => pilotRows(db.from(INBOX).update(values), event).eq("mid", event.mid);
+  try {
+    const graph = graphFactory();
+    if ((await graph.request("me", { fields: "id" })).id !== event.page_id) throw Error("META_TOKEN_PAGE_MISMATCH");
+    await graph.removeOrderLabel({ psid: event.psid, labelId: event.label_id, orderCode: event.label_code });
+    await read(update({ label_removed_at: new Date().toISOString() }), "PURGED_LABEL_REMOVAL_SAVE_FAILED");
+  } catch (error) {
+    const reason = failureReason(error);
+    await read(update({ failure_stage: "label_cleanup", reason }), "CLEANUP_FAILURE_UPDATE_FAILED");
+    await notifyFailure(details => notify(details, event.psid), event.mid, "label_cleanup", reason);
   }
 }

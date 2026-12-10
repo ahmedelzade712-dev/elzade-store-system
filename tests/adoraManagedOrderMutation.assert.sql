@@ -8,6 +8,11 @@ declare
   product uuid := gen_random_uuid();
   old_variant uuid := '00000000-0000-0000-0000-000000000001';
   new_variant uuid := '00000000-0000-0000-0000-000000000002';
+  edit_claim uuid := gen_random_uuid();
+  cancel_claim uuid := gen_random_uuid();
+  private_order uuid := gen_random_uuid();
+  city uuid := gen_random_uuid();
+  area uuid := gen_random_uuid();
   patch jsonb;
   result jsonb;
 begin
@@ -67,17 +72,53 @@ begin
   exception when raise_exception then
     if sqlerrm <> 'ADORA_EDIT_TOTAL_REQUIRES_REVIEW' then raise; end if;
   end;
+  insert into adora_order_echo_inbox(mid,state,claim_token,sent_at,classification)
+    values ('edit','processing',edit_claim,now()+interval '1 minute','{"kind":"modify"}');
+  perform adora_apply_claimed_order_edit('page','edit',edit_claim,order1,actor,1,'{"phone":"0912222222"}');
+  if not exists(select 1 from adora_order_echo_inbox e where e.mid='edit' and e.state='completed' and
+    e.order_id is null and e.claim_token is null and e.result->>'modifiedSaleMid'='sale') or not exists(
+    select 1 from adora_order_echo_inbox where mid='sale' and order_id=order1) then
+    raise exception 'edit would lose original order ownership';
+  end if;
   begin
-    perform adora_mutate_managed_order(order1,actor,1,'{"delete":true,"inventoryConfirmed":true}');
+    perform adora_apply_claimed_order_edit('page','edit',edit_claim,order1,actor,2,'{"phone":"0913333333"}');
+    raise exception 'edit replay succeeded';
+  exception when raise_exception then
+    if sqlerrm <> 'ADORA_EDIT_CLAIM_REQUIRED' then raise; end if;
+  end;
+  begin
+    perform adora_mutate_managed_order(order1,actor,2,'{"delete":true,"inventoryConfirmed":true}');
     raise exception 'unconfirmed shipment deletion succeeded';
   exception when raise_exception then
     if sqlerrm <> 'MAYAR_CANCELLATION_CONFIRMATION_REQUIRED' then raise; end if;
   end;
-  result := adora_mutate_managed_order(order1,actor,1,'{"delete":true,"inventoryConfirmed":true,"cancelledMayarCode":"SHIP42"}');
+  result := adora_mutate_managed_order(order1,actor,2,'{"delete":true,"inventoryConfirmed":true,"cancelledMayarCode":"SHIP42"}');
   if result->>'deleted' <> 'true' or not exists(select 1 from adora_order_echo_inbox where state='purged') or
     (select stock_quantity from product_variants where id=old_variant) <> 4 or
     (select stock_quantity from product_variants where id=new_variant) <> 3 then
     raise exception 'verified deletion did not use purge';
+  end if;
+  insert into cities values(city,'طرابلس (خاصة)',true,null);
+  insert into areas values(area,city,'تاجوراء',true,null);
+  insert into orders(id,status,adora_echo_managed,store_id,customer_id,courier_id,order_code,total_amount,total_cost,shipping_fee,
+    mayar_status,mayar_parcel_type,mayar_bank_transfer_amount,mayar_bank_transfer_recorded)
+  values(private_order,'new',true,store,customer,gen_random_uuid(),'A101',90,30,15,'pending','full_delivery',0,false);
+  insert into order_items values(private_order,old_variant,1,90,30);
+  insert into adora_order_echo_inbox(order_id,mid,psid,sent_at,state,classification)
+    values(private_order,'private-sale','private-customer',now(),'completed','{"kind":"candidate"}');
+  insert into adora_order_echo_inbox(mid,psid,sent_at,state,claim_token,classification)
+    values('address-edit','private-customer',now()+interval '1 minute','processing',edit_claim,'{"kind":"modify"}');
+  perform adora_apply_claimed_order_edit('page','address-edit',edit_claim,private_order,actor,0,
+    jsonb_build_object('cityId',city,'areaId',area,'address','تاجوراء','collectionTotal',105));
+  if not exists(select 1 from orders o join customers c on c.id=o.customer_id
+    where o.id=private_order and c.city_id=city and c.area_id=area and c.address='تاجوراء') then
+    raise exception 'address edit failed';
+  end if;
+  insert into adora_order_echo_inbox(mid,psid,sent_at,state,claim_token,classification)
+    values('cancel','private-customer',now()+interval '2 minutes','processing',cancel_claim,'{"kind":"cancel"}');
+  result := adora_cancel_echo_order('page','cancel',cancel_claim,'address-edit');
+  if result->>'cancelledSaleMid' <> 'private-sale' or exists(select 1 from orders where id=private_order) then
+    raise exception 'cancellation did not follow the edit to its order-owning MID';
   end if;
 end;
 $$;

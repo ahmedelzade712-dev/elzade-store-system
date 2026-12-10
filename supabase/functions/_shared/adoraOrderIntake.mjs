@@ -86,11 +86,31 @@ export function collectOrderEchoes(payload,pageId,pilotPsid) {
   return collectPlatformEchoes(payload,"page",pageId,pilotPsid);
 }
 
+export function classifyAdoraEcho(text, options) {
+  if(typeof text!=="string")return {kind:"ignore"};
+  const command=/^تعديل[ \t]*\r?\n([\s\S]*)$/u.exec(text.trim());
+  if(!command)return classifySaleText(text,options);
+  const body=command[1].trim();
+  if(!body||body.length>4096)return {kind:"review",reason:"INVALID_MODIFICATION_COMMAND"};
+  const phone=body.replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660))
+    .replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[\s-]+/g,"");
+  if(/^09\d{8}$/.test(phone))return {kind:"modify",target:"phone",...(options?.includeAddressContext?{phone}:{})};
+  if(/(?:^|[\s#])[A-Za-z][0-9]{2,}\s*\//u.test(body)){
+    const explicit=totalKeyword.test(normalizeTotalKeywords(body));
+    const sale=classifySaleText(explicit?body:"الاجمالي 0 دينار\n"+body,{includeAddressContext:true});
+    if(sale.kind!=="candidate"||sale.selection||sale.addressText)return {kind:"review",reason:"INVALID_MODIFICATION_PRODUCTS"};
+    return {kind:"modify",target:"products",items:sale.items,...(explicit?{total:sale.total}:{})};
+  }
+  if(!/^[\p{Script=Arabic}\p{N}\s()،.\-]+$/u.test(body)||!/\p{Script=Arabic}/u.test(body)||
+    totalKeyword.test(normalizeTotalKeywords(body)))return {kind:"review",reason:"INVALID_MODIFICATION_COMMAND"};
+  return {kind:"modify",target:"address",...(options?.includeAddressContext?{addressText:body}:{})};
+}
+
 export function collectInstagramOrderEchoes(payload,businessId,pilotIgsid) {
   if(typeof businessId!=="string"||!/^\d+$/.test(businessId)||
      (pilotIgsid!==undefined&&(typeof pilotIgsid!=="string"||!/^\d+$/.test(pilotIgsid)||businessId===pilotIgsid)))return {candidates:[],issues:[]};
   const {candidates,issues}=collectPlatformEchoes(payload,"instagram",businessId,pilotIgsid);
-  return {issues,candidates:candidates.filter(event=>event.classification.kind!=="cancel").map(({pageId,psid,...event})=>({
+  return {issues,candidates:candidates.map(({pageId,psid,...event})=>({
     ...event,platform:"instagram",businessId:pageId,igsid:psid,
   }))};
 }
@@ -105,7 +125,7 @@ function collectPlatformEchoes(payload,object,pageId,pilotPsid) {
       if(m?.is_echo!==true || event?.sender?.id!==pageId)continue;
       if(pilotPsid!==undefined && event?.recipient?.id!==pilotPsid)continue;
       if(m.attachments != null && (!Array.isArray(m.attachments) || m.attachments.length))continue;
-      const parsed=classifySaleText(m.text);
+      const parsed=classifyAdoraEcho(m.text);
       if(parsed.kind==="ignore")continue;
       const psid=event?.recipient?.id;
       if(typeof m.mid!=="string"||!m.mid||m.mid.length>1024||typeof psid!=="string"||!/^\d{1,128}$/.test(psid)||psid===pageId||!Number.isSafeInteger(event.timestamp)||event.timestamp<=0||event.timestamp>8640000000000000){

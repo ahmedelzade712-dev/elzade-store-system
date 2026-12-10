@@ -31,6 +31,9 @@ export default function OrdersPage() {
 
   const [editCart, setEditCart] = useState<any[]>([]);
   const [managedProductsTotal, setManagedProductsTotal] = useState("");
+  const [managedDestination, setManagedDestination] = useState({cityId:"",areaId:"",address:"",deliveryCharge:""});
+  const [managedCities,setManagedCities] = useState<Array<{id:string;name:string}>>([]);
+  const [managedAreas,setManagedAreas] = useState<Array<{id:string;name:string;city_id:string}>>([]);
   const [originalItems, setOriginalItems] = useState<any[]>([]);
 
   const [editSelectedProductKey, setEditSelectedProductKey] = useState("");
@@ -396,6 +399,19 @@ export default function OrdersPage() {
   function openEdit(order: any) {
     setEditOrder(order);
     setManagedProductsTotal(String(order.total_amount ?? ""));
+    setManagedDestination({
+      cityId:order.customers?.city_id??"",areaId:order.customers?.area_id??"",
+      address:order.customers?.address??"",deliveryCharge:String(order.shipping_fee??0),
+    });
+    if(order.adora_echo_managed){
+      void Promise.all([
+        supabase.from("cities").select("id,name").eq("is_active",true).order("name"),
+        supabase.from("areas").select("id,name,city_id").eq("is_active",true).order("name"),
+      ]).then(([cities,areas])=>{
+        if(cities.error||areas.error){setMessage("تعذر تحميل دليل المدن والمناطق");return;}
+        setManagedCities(cities.data??[]);setManagedAreas(areas.data??[]);
+      });
+    }
     setEditCustomerName(order.customers?.name || "");
     setEditPhone(order.customers?.phone || "");
     setEditPhone2(order.customers?.phone2 || "");
@@ -638,6 +654,15 @@ export default function OrdersPage() {
         if (editMetaLink !== (buyer?.meta_link || "")) patch.metaLink = editMetaLink || null;
         if (editWhatsappLink !== (buyer?.whatsapp_link || "")) patch.whatsappLink = editWhatsappLink || null;
         if (editNotes !== (editOrder.notes || "")) patch.notes = editNotes || null;
+        if(managedDestination.cityId!==(buyer?.city_id??"")||managedDestination.areaId!==(buyer?.area_id??"")){
+          const area=managedAreas.find(area=>area.id===managedDestination.areaId&&area.city_id===managedDestination.cityId);
+          if(!area){setMessage("اختر مدينة ومنطقة متطابقتين");return;}
+          patch.cityId=managedDestination.cityId;patch.areaId=managedDestination.areaId;
+        }
+        if(managedDestination.address!==(buyer?.address??""))patch.address=managedDestination.address||null;
+        const delivery=Number(managedDestination.deliveryCharge);
+        if(editOrder.courier_id&&delivery!==Number(editOrder.shipping_fee??0))patch.deliveryCharge=delivery;
+        if(editOrder.courier_id&&(patch.deliveryCharge!==undefined||patch.productsTotal!==undefined))patch.collectionTotal=productsTotal+delivery;
         if (Object.keys(patch).length) await mutateManagedOrder(editOrder, patch);
         setEditOrder(null);
         setEditCart([]);
@@ -2424,6 +2449,20 @@ export default function OrdersPage() {
                 <input className="rounded-xl bg-neutral-800 p-4" placeholder="اسم العميل" value={editCustomerName} onChange={(e) => setEditCustomerName(e.target.value)} />
                 <input className="rounded-xl bg-neutral-800 p-4" placeholder="رقم الهاتف" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
                 <input className="rounded-xl bg-neutral-800 p-4" placeholder="رقم هاتف ثاني" value={editPhone2} onChange={(e) => setEditPhone2(e.target.value)} />
+                {editOrder.adora_echo_managed && <>
+                  <select aria-label="المدينة" className="rounded-xl bg-neutral-800 p-4" value={managedDestination.cityId}
+                    onChange={e=>setManagedDestination({...managedDestination,cityId:e.target.value,areaId:""})}>
+                    <option value="">اختر المدينة</option>
+                    {managedCities.map(city=><option key={city.id} value={city.id}>{city.name}</option>)}
+                  </select>
+                  <select aria-label="المنطقة" className="rounded-xl bg-neutral-800 p-4" value={managedDestination.areaId}
+                    onChange={e=>setManagedDestination({...managedDestination,areaId:e.target.value})}>
+                    <option value="">اختر المنطقة</option>
+                    {managedAreas.filter(area=>area.city_id===managedDestination.cityId).map(area=><option key={area.id} value={area.id}>{area.name}</option>)}
+                  </select>
+                  <input className="rounded-xl bg-neutral-800 p-4" placeholder="العنوان بالتفصيل" value={managedDestination.address}
+                    onChange={e=>setManagedDestination({...managedDestination,address:e.target.value})} />
+                </>}
                 <input className="rounded-xl bg-neutral-800 p-4" placeholder="رابط Messenger" value={editMetaLink} onChange={(e) => setEditMetaLink(e.target.value)} />
                 <input className="rounded-xl bg-neutral-800 p-4" placeholder="رابط WhatsApp" value={editWhatsappLink} onChange={(e) => setEditWhatsappLink(e.target.value)} />
 
@@ -2635,6 +2674,13 @@ export default function OrdersPage() {
                       <input type="number" min="0" step="0.01" value={managedProductsTotal}
                         onChange={event => setManagedProductsTotal(event.target.value)}
                         className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2" />
+                      {editOrder.courier_id && <>
+                        <span className="mt-2 block">رسوم التوصيل المحصلة</span>
+                        <input aria-label="رسوم التوصيل المحصلة" type="number" min="0" step="0.01" value={managedDestination.deliveryCharge}
+                          onChange={e=>setManagedDestination({...managedDestination,deliveryCharge:e.target.value})}
+                          className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2" />
+                        <span className="block">المبلغ المطلوب تحصيله: {Number(managedProductsTotal)+Number(managedDestination.deliveryCharge)} د.ل</span>
+                      </>}
                     </label>
                   )}
                   <p className="mt-1 text-sm text-neutral-400">

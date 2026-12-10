@@ -1,11 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { createGraphClient } from "../_shared/adoraOrderGraph.mjs";
-import { processNextEcho, cleanCompletedEchoLabels } from "../_shared/adoraOrderWorker.mjs";
+import { processNextEcho, cleanCompletedEchoLabels, removePurgedEchoLabel } from "../_shared/adoraOrderWorker.mjs";
 import { createEchoWebhook } from "../_shared/adoraOrderWebhook.mjs";
 import { formatInstagramOrderSuccess, notifyAdoraFailure, sendAdoraTelegramMessage } from "../_shared/adoraTelegram.mjs";
 import { summarizeInstagramWebhook } from "../_shared/adoraInstagramDiagnostics.mjs";
-import { summarizeInboxLabels } from "../_shared/adoraInboxLabelDiagnostics.mjs";
+import { inboxLabelTestWindowOpen, summarizeInboxLabels } from "../_shared/adoraInboxLabelDiagnostics.mjs";
 
 const env = (name: string) => Deno.env.get(name)?.trim() || "";
 const pageId = "589433480926104";
@@ -58,7 +58,7 @@ function notify({ mid, stage, reason }: Failure, customerId = psid, instagram = 
   });
 }
 
-Deno.serve(createEchoWebhook({
+const webhook = createEchoWebhook({
   pageId,
   psid: messengerStartAt === null ? psid : undefined,
   instagramBusinessId,
@@ -69,9 +69,11 @@ Deno.serve(createEchoWebhook({
   igVerifyToken: env("ADORA_IG_VERIFY_TOKEN"),
   diagnoseInboxLabels: env("ADORA_INBOX_LABEL_DIAGNOSTICS_ENABLED") === "true"
     ? (payload: unknown) => {
+      if (!inboxLabelTestWindowOpen(env("ADORA_INBOX_LABEL_TEST_START"), env("ADORA_INBOX_LABEL_TEST_END"))) return;
       const summary = summarizeInboxLabels(payload, {
         pageId, instagramBusinessId, messengerPsid: psid,
         igsid: "1487036053570442", labelId: "1540805947968102",
+        captureExactLabel: true,
       });
       if (summary) console.info(JSON.stringify({ type: "ADORA_INBOX_LABEL_DIAGNOSTIC", ...summary }));
     }
@@ -119,4 +121,29 @@ Deno.serve(createEchoWebhook({
   defer(promise: Promise<unknown>) {
     EdgeRuntime.waitUntil(promise);
   },
-}));
+});
+
+Deno.serve(async request => {
+  if (new URL(request.url).searchParams.get("task") !== "managed-order-delete") return webhook(request);
+  if (request.method !== "POST") return new Response(null, { status: 405 });
+  const authorization = request.headers.get("authorization");
+  const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token) return Response.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  const { data: { user }, error: authError } = await db.auth.getUser(token);
+  if (authError || !user) return Response.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+  const body = await request.json().catch(() => null);
+  if (typeof body?.id !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body.id) ||
+      !Number.isSafeInteger(body?.revision) || body.revision < 0 || body.patch?.delete !== true) {
+    return Response.json({ ok: false, error: "INVALID_ADORA_ORDER_MUTATION" }, { status: 400 });
+  }
+  const { data, error } = await db.rpc("adora_mutate_managed_order", {
+    p_order_id: body.id, p_actor: user.id, p_expected_revision: body.revision, p_patch: body.patch,
+  });
+  if (error) {
+    const reason = /^[A-Z][A-Z0-9_]{0,100}$/.test(error.message) ? error.message : "ADORA_ORDER_MUTATION_FAILED";
+    return Response.json({ ok: false, error: reason }, { status: reason === "ADORA_MUTATION_FORBIDDEN" ? 403 : 409 });
+  }
+  try { await removePurgedEchoLabel({ db, graphFactory: graph, pageId, orderId: body.id, notify }); }
+  catch { console.error("ADORA_IMMEDIATE_LABEL_REMOVAL_RECORD_FAILED"); }
+  return Response.json({ ok: true, order: data });
+});

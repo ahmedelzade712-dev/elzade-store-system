@@ -195,6 +195,10 @@ export function extractContact({messages,psid,cities,areas,dictionary=locationDi
  return address.kind==="matched"?{...phones,...address}:address;
 }
 
+export function extractOrderDestination(addressText,cities,areas){
+ return resolveAddress([],bindLocationDictionary(cities,areas),addressText);
+}
+
 export async function extractContactWithHistory({
  messages,psid,pageId,cities,areas,addressText,previousSaleAt,sentAt,olderMessages,
 }){

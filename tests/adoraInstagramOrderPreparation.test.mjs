@@ -41,16 +41,23 @@ test("Instagram ignores ordinary messages, incoming sale text and unauthorized i
   assert.equal(collectInstagramOrderEchoes(envelope(), instagramBusinessId).candidates.length, 1);
 });
 
-function graphFixture(businessId, author = instagramBusinessId) {
+function graphFixture(businessId, author = instagramBusinessId, {
+  participant = { name: "Fixture" }, customerMessage = null, detail = null,
+} = {}) {
   const requests = [];
   const graph = createGraphClient({ token: "fixture", async fetchImpl(url, init) {
     const parsed = new URL(url);
     requests.push([parsed.pathname, parsed.searchParams.get("platform"), parsed.searchParams.get("user_id"), init.method]);
     if (parsed.pathname.endsWith("/conversations")) return Response.json({ data: [{
-      id: "ig-thread", participants: { data: [{ id: businessId }, { id: igsid, name: "Fixture" }] },
+      id: "ig-thread", participants: { data: [{ id: businessId, username: "business_handle" }, { id: igsid, ...participant }] },
     }] });
+    if (parsed.pathname.endsWith("/customer-mid")) {
+      assert.equal(parsed.searchParams.get("fields"), "id,from");
+      return Response.json(detail);
+    }
     return Response.json({ data: [
       { id: "sale-mid", from: { id: author }, message: sale, created_time: "2026-12-07T12:00:00Z" },
+      ...(customerMessage ? [{ id: "customer-mid", from: customerMessage, created_time: "2026-12-07T11:59:00Z" }] : []),
     ] });
   } });
   return { graph, requests };
@@ -72,6 +79,49 @@ test("Instagram rejects a Messenger participant match or a sale MID authored by 
   await assert.rejects(wrongThread.graph.readInstagramConversation(scope), /CONVERSATION_NOT_UNIQUE/);
   assert.equal(wrongThread.requests.length, 1);
   await assert.rejects(graphFixture(instagramBusinessId, pageId).graph.readInstagramConversation(scope), /SALE_MID_NOT_VERIFIED/);
+});
+
+test("Instagram uses a verified participant username as the ERP name without an extra lookup", async () => {
+  const { graph, requests } = graphFixture(instagramBusinessId, instagramBusinessId, {
+    participant: { username: "customer.handle" },
+  });
+  const result = await graph.readInstagramConversation({ pageId, instagramBusinessId, igsid, mid: "sale-mid" });
+  assert.equal(result.customerName, "customer.handle");
+  assert.equal(result.customerUsername, "customer.handle");
+  assert.equal(requests.length, 2);
+});
+
+test("Instagram resolves a missing name from the verified customer message", async () => {
+  const scope = { pageId, instagramBusinessId, igsid, mid: "sale-mid" };
+  const inline = graphFixture(instagramBusinessId, instagramBusinessId, {
+    participant: {}, customerMessage: { id: igsid, username: "inline.customer" },
+  });
+  assert.equal((await inline.graph.readInstagramConversation(scope)).customerName, "inline.customer");
+  assert.equal(inline.requests.length, 2);
+  const fallback = graphFixture(instagramBusinessId, instagramBusinessId, {
+    participant: {}, customerMessage: { id: igsid },
+    detail: { id: "customer-mid", from: { id: igsid, username: "verified.customer" } },
+  });
+  const result = await fallback.graph.readInstagramConversation(scope);
+  assert.equal(result.customerName, "verified.customer");
+  assert.equal(result.customerUsername, "verified.customer");
+  assert.equal(fallback.requests.length, 3);
+});
+
+test("Instagram does not use a mismatched author or message, and Messenger still requires its display name", async () => {
+  const scope = { pageId, instagramBusinessId, igsid, mid: "sale-mid" };
+  for (const detail of [
+    { id: "customer-mid", from: { id: instagramBusinessId, username: "business_handle" } },
+    { id: "different-mid", from: { id: igsid, username: "customer.handle" } },
+  ]) {
+    const { graph } = graphFixture(instagramBusinessId, instagramBusinessId, {
+      participant: {}, customerMessage: { id: igsid }, detail,
+    });
+    await assert.rejects(graph.readInstagramConversation(scope), /CUSTOMER_NAME_MISSING/);
+  }
+  const messenger = graphFixture(pageId, pageId, { participant: { username: "customer.handle" } });
+  await assert.rejects(messenger.graph.readConversation({ pageId, psid: igsid, mid: "sale-mid" }), /CUSTOMER_NAME_MISSING/);
+  assert.equal(messenger.requests.length, 1);
 });
 
 test("full customer intake separates account claims for identical MIDs and excludes pre-activation sales", async () => {

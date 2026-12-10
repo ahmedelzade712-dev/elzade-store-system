@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import test from "node:test";
-import { summarizeInboxLabels } from "../supabase/functions/_shared/adoraInboxLabelDiagnostics.mjs";
+import { inboxLabelTestWindowOpen, summarizeInboxLabels } from "../supabase/functions/_shared/adoraInboxLabelDiagnostics.mjs";
 import { createEchoWebhook } from "../supabase/functions/_shared/adoraOrderWebhook.mjs";
 
 const scope = { pageId: "10101", instagramBusinessId: "20202", igsid: "30303", messengerPsid: "40404", labelId: "50505" };
@@ -9,6 +9,36 @@ const secret = "fixture-secret";
 const value = { label: { id: scope.labelId, name: "private-label" }, user: { id: scope.igsid, name: "private-name" }, contact_id: "60606", action: "add", text: "private-text" };
 const changes = (object, id, data = value) => ({
   object, entry: [{ id, changes: [{ field: "inbox_labels", value: data }] }],
+});
+
+test("temporary label diagnostic captures alternate identities under the approved account and label", () => {
+  const scoped = { ...scope, captureExactLabel: true };
+  const payload = changes("page", scope.pageId, { ...value, conversation_id: "t_fixture" });
+  const record = summarizeInboxLabels(payload, scoped).records[0];
+  assert.deepEqual(record.testIdentity, {
+    user: { id: scope.igsid, matchesIGSID: true },
+    contactId: { id: "60606", matchesIGSID: false },
+    conversationId: { id: "t_fixture", matchesIGSID: false },
+  });
+  const alternate = summarizeInboxLabels(changes("instagram", scope.instagramBusinessId, {
+    ...value, user: { id: "70707" }, timestamp: 1796659200000,
+  }), scoped).records[0];
+  assert.deepEqual(alternate.testIdentity.user, { id: "70707", matchesIGSID: false });
+  assert.equal(alternate.eventTime, 1796659200000);
+  assert.equal(summarizeInboxLabels(changes("page", scope.pageId, {
+    ...value, label: { id: "70707" },
+  }), scoped), null);
+  assert.equal(summarizeInboxLabels(changes("instagram", "90909"), scoped), null);
+  assert.equal(summarizeInboxLabels(changes("page", scope.pageId, { user: value.user }), scoped), null);
+});
+
+test("temporary label window fails closed outside its bounded interval", () => {
+  const start = "2026-12-09T12:00:00Z", end = "2026-12-09T12:15:00Z";
+  assert.equal(inboxLabelTestWindowOpen(start, end, Date.parse(start)), true);
+  assert.equal(inboxLabelTestWindowOpen(start, end, Date.parse(end)), false);
+  assert.equal(inboxLabelTestWindowOpen(start, end, Date.parse(start) - 1), false);
+  assert.equal(inboxLabelTestWindowOpen("", end, Date.parse(start)), false);
+  assert.equal(inboxLabelTestWindowOpen(start, "2026-12-09T12:21:00Z", Date.parse(start)), false);
 });
 
 test("reports the documented Page envelope and Instagram equivalents with redacted comparisons", () => {
