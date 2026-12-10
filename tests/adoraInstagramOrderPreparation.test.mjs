@@ -124,6 +124,15 @@ test("Instagram does not use a mismatched author or message, and Messenger still
   assert.equal(messenger.requests.length, 1);
 });
 
+test("Instagram order edits do not require an extra name lookup when identity is already verified", async () => {
+  const {graph,requests}=graphFixture(instagramBusinessId,instagramBusinessId,{
+    participant:{},customerMessage:{id:igsid},
+  });
+  const result=await graph.readInstagramConversation({pageId,instagramBusinessId,igsid,mid:"sale-mid",requireCustomerName:false});
+  assert.equal(result.customerName,null);
+  assert.equal(requests.length,2);
+});
+
 test("full customer intake separates account claims for identical MIDs and excludes pre-activation sales", async () => {
   const stored = new Set();
   const work = [];

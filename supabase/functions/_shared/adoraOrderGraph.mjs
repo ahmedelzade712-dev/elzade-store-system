@@ -116,7 +116,7 @@ export function createGraphClient({token,fetchImpl=fetch,version="v27.0"}){
    const customerMessages=messages.data.filter(x=>x.from?.id===psid&&Date.parse(x.created_time)<=Date.parse(anchor.created_time));
    customerUsername=instagramUsername(thread.participants.data.find(p=>p.id===psid)?.username)
     ??customerMessages.map(x=>instagramUsername(x.from.username)).find(Boolean)??null;
-   if(!customerName&&!customerUsername){
+   if(requireCustomerName&&!customerName&&!customerUsername){
     const known=customerMessages.find(x=>typeof x.id==="string"&&/^[A-Za-z0-9_-]+$/.test(x.id));
     if(known){
      const detail=await request(known.id,{fields:"id,from"});
