@@ -267,7 +267,7 @@ async function synchronizeShipments(shipments: any[]) {
   const changes = [];
   if (latest.size) {
     const { data: orders, error } = await supabaseAdmin.from("orders").select(
-      "id, order_code, store_id, total_amount, mayar_parcel_type, mayar_bank_transfer_recorded, order_items(quantity, product_variants(sale_price))"
+      "id, order_code, store_id, total_amount, adora_mutation_revision, mayar_parcel_type, mayar_bank_transfer_recorded, order_items(quantity, product_variants(sale_price))"
     ).in("order_code", [...latest.keys()]);
     if (error) throw error;
 
@@ -283,6 +283,7 @@ async function synchronizeShipments(shipments: any[]) {
         shipment_code: shipment.code,
         expected_store: order.store_id,
         expected_total: order.total_amount,
+        expected_adora_mutation_revision: order.adora_mutation_revision,
         expected_parcel: order.mayar_parcel_type,
         expected_bank_recorded: order.mayar_bank_transfer_recorded,
         live_code: shipment.status?.code || null,

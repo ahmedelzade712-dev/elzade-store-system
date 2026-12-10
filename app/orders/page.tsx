@@ -30,6 +30,7 @@ export default function OrdersPage() {
   const [editStoreId, setEditStoreId] = useState("");
 
   const [editCart, setEditCart] = useState<any[]>([]);
+  const [managedProductsTotal, setManagedProductsTotal] = useState("");
   const [originalItems, setOriginalItems] = useState<any[]>([]);
 
   const [editSelectedProductKey, setEditSelectedProductKey] = useState("");
@@ -104,6 +105,7 @@ export default function OrdersPage() {
         id,
         order_code,
         adora_echo_managed,
+        adora_mutation_revision,
         status,
         total_amount,
         total_cost,
@@ -392,11 +394,8 @@ export default function OrdersPage() {
   }
 
   function openEdit(order: any) {
-    if (order.adora_echo_managed) {
-      setMessage("تعديل طلب Adora التجريبي من هذه الشاشة غير متاح. راجع مسؤول الاختبار.");
-      return;
-    }
     setEditOrder(order);
+    setManagedProductsTotal(String(order.total_amount ?? ""));
     setEditCustomerName(order.customers?.name || "");
     setEditPhone(order.customers?.phone || "");
     setEditPhone2(order.customers?.phone2 || "");
@@ -586,6 +585,18 @@ export default function OrdersPage() {
     }
   }
 
+  async function mutateManagedOrder(order: any, patch: Record<string, unknown>) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new Error("UNAUTHORIZED");
+    const response = await fetch("/api/orders/managed-mutation", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: order.id, revision: order.adora_mutation_revision, patch }),
+    });
+    const result = await response.json();
+    if (!response.ok || result.ok !== true) throw new Error(result.error || "ADORA_ORDER_MUTATION_FAILED");
+  }
+
   async function handleSaveEdit() {
     if (!editOrder) return;
 
@@ -600,6 +611,44 @@ export default function OrdersPage() {
     }
 
     setMessage("جاري تعديل الطلب...");
+
+    if (editOrder.adora_echo_managed) {
+      const productsTotal = Number(managedProductsTotal);
+      if (editStoreId !== editOrder.store_id || managedProductsTotal.trim() === "" ||
+          !Number.isFinite(productsTotal) || Math.abs(productsTotal - editTotalAmount) > 0.00001) {
+        setMessage("حافظ على متجر الطلب، وتأكد أن مجموع أسعار المنتجات يطابق الإجمالي المحدد.");
+        return;
+      }
+      try {
+        const cart = editCart.map(item => ({
+          variant_id: item.variant_id, quantity: Number(item.quantity), unit_price: Number(item.sale_price),
+        }));
+        const original = (editOrder.order_items || []).map((item: any) => ({
+          variant_id: item.variant_id, quantity: Number(item.quantity), unit_price: Number(item.unit_price),
+        }));
+        const cartChanged = cart.length !== original.length || cart.some(item => !original.some(
+          (old: typeof item) => old.variant_id === item.variant_id && old.quantity === item.quantity && old.unit_price === item.unit_price,
+        ));
+        const patch: Record<string, unknown> = {};
+        if (cartChanged || productsTotal !== Number(editOrder.total_amount)) Object.assign(patch, { productsTotal, cart });
+        const buyer = editOrder.customers;
+        if (editCustomerName !== (buyer?.name || "")) patch.name = editCustomerName;
+        if (editPhone !== (buyer?.phone || "")) patch.phone = editPhone;
+        if (editPhone2 !== (buyer?.phone2 || "")) patch.phone2 = editPhone2 || null;
+        if (editMetaLink !== (buyer?.meta_link || "")) patch.metaLink = editMetaLink || null;
+        if (editWhatsappLink !== (buyer?.whatsapp_link || "")) patch.whatsappLink = editWhatsappLink || null;
+        if (editNotes !== (editOrder.notes || "")) patch.notes = editNotes || null;
+        if (Object.keys(patch).length) await mutateManagedOrder(editOrder, patch);
+        setEditOrder(null);
+        setEditCart([]);
+        setOriginalItems([]);
+        setMessage("تم تعديل الطلب بنجاح");
+        await loadData();
+      } catch (error) {
+        setMessage(`تعذر تعديل الطلب: ${error instanceof Error ? error.message : "ADORA_ORDER_MUTATION_FAILED"}`);
+      }
+      return;
+    }
 
     for (const oldItem of originalItems) {
       const { data: currentVariant, error: readError } = await supabase
@@ -762,8 +811,21 @@ export default function OrdersPage() {
   async function handleDeleteOrder() {
     if (!deleteOrder) return;
     if (deleteOrder.adora_echo_managed) {
-      setDeleteOrder(null);
-      setMessage("استخدم إجراء تنظيف Adora التجريبي لحذف هذا الطلب وإرجاع مخزونه وحركاته المالية.");
+      if (!window.confirm("هل تؤكد إرجاع قطع الطلب فعليًا إلى المخزون؟")) return;
+      const shipment = deleteOrder.mayar_shipment_code || deleteOrder.mayar_code;
+      const cancelledMayarCode = !deleteOrder.courier_id && shipment
+        ? window.prompt("بعد إلغاء الشحنة يدويًا في المعيار، أدخل كود الشحنة الملغاة.") : null;
+      if (!deleteOrder.courier_id && shipment && cancelledMayarCode?.trim() !== shipment) return;
+      try {
+        await mutateManagedOrder(deleteOrder, {
+          delete: true, inventoryConfirmed: true, cancelledMayarCode: cancelledMayarCode?.trim() || null,
+        });
+        setDeleteOrder(null);
+        setMessage("تم حذف الطلب وإرجاع المنتجات إلى المخزون");
+        await loadData();
+      } catch (error) {
+        setMessage(`تعذر حذف الطلب: ${error instanceof Error ? error.message : "ADORA_ORDER_MUTATION_FAILED"}`);
+      }
       return;
     }
 
@@ -2567,6 +2629,14 @@ export default function OrdersPage() {
 
                 <div className="mt-6 border-t border-neutral-700 pt-4">
                   <p className="text-xl font-bold">الإجمالي: {editTotalAmount} د.ل</p>
+                  {editOrder.adora_echo_managed && (
+                    <label className="block text-sm">
+                      الإجمالي المعتمد للمنتجات
+                      <input type="number" min="0" step="0.01" value={managedProductsTotal}
+                        onChange={event => setManagedProductsTotal(event.target.value)}
+                        className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2" />
+                    </label>
+                  )}
                   <p className="mt-1 text-sm text-neutral-400">
                     التكلفة: {editTotalCost} د.ل
                   </p>
