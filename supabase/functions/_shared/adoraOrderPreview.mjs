@@ -21,10 +21,10 @@ export async function prepareSalePreview({db,graph,event,editOrder=null,closedOr
  const anchorTime=Date.parse(anchor?.created_time);
  if(!history.historyComplete||!Number.isFinite(anchorTime)||Math.abs(anchorTime-Date.parse(event.sent_at))>=1000||
   !["candidate","modify"].includes(classification.kind))return review(reparseLegacy&&classification.reason?classification.reason:"SALE_TEXT_NOT_VERIFIED");
- const {addressText,phone,...safeClassification}=classification;
+ const {addressText,phone,phone2,...safeClassification}=classification;
  if(!reparseLegacy&&["kind","target","total","selection","items"].some(k=>
   JSON.stringify(safeClassification[k])!==JSON.stringify(event.classification[k])))return review("SALE_TEXT_NOT_VERIFIED");
- if(editOrder&&classification.target==="phone")return {state:"dry_run_ready",reason:null,result:{previewOnly:true},patch:{phone}};
+ if(editOrder&&classification.target==="phone")return {state:"dry_run_ready",reason:null,result:{previewOnly:true},patch:{phone,...(phone2?{phone2}:{})}};
  // A prior outgoing sale marker limits the preview to the next sale. No historical codes enter the cart.
  const earlier=history.messages.filter(m=>m.from?.id===event.page_id&&Date.parse(m.created_time)<Date.parse(anchor.created_time)&&classifySaleText(m.message).kind==="candidate");
  const previousSaleAt=earlier.sort((a,b)=>Date.parse(b.created_time)-Date.parse(a.created_time))[0]?.created_time||null;
@@ -64,8 +64,31 @@ export async function prepareSalePreview({db,graph,event,editOrder=null,closedOr
   const destination=extractOrderDestination(addressText,cities,areas);
   if(destination.kind!=="matched")return review(destination.reason);
   const next=shippingRate(destination);
-  if(next.kind!=="matched"||next.channel!==shipping.channel||next.fee!==shipping.fee)return review("ADORA_EDIT_DELIVERY_REQUIRES_REVIEW");
-  const patch={cityId:destination.cityId,areaId:destination.areaId,address:destination.city===destination.area?destination.city:destination.city+" - "+destination.area};
+  if(next.kind!=="matched"||next.channel!==shipping.channel)return review("ADORA_EDIT_DELIVERY_REQUIRES_REVIEW");
+  const canonical=destination.city===destination.area?destination.city:destination.city+" - "+destination.area;
+  const provided=addressText.replace(/\s+/gu," ").trim();
+  const patch={cityId:destination.cityId,areaId:destination.areaId,
+    address:provided===destination.city||provided===destination.area?canonical:provided};
+  if(next.fee!==shipping.fee||classification.total!==undefined){
+   const beforeProducts=Number(editOrder.total_amount);
+   const beforeDelivery=shipping.channel==="private_tripoli"?Number(editOrder.shipping_fee):editOrder.mayar_shipping_included?0:shipping.fee;
+   const total=classification.total??(beforeProducts+beforeDelivery);
+   const beforeMode=beforeProducts>0?"cash":beforeDelivery>0?"products_prepaid":"fully_prepaid";
+   const plan=planAmounts({total,shipping:next,items:editOrder.order_items.map(row=>({
+    variantId:row.variant_id,quantity:Number(row.quantity),catalogUnitPrice:Number(row.product_variants?.sale_price),unitCost:Number(row.product_variants?.cost_price),
+   }))});
+   if(plan.kind!=="planned"||plan.paymentMode!==beforeMode||
+      (beforeMode==="fully_prepaid"&&next.fee!==shipping.fee)||
+      plan.cart.some(row=>Math.abs(row.sale_price*100-Math.round(row.sale_price*100))>0.000001)){
+    return review("ADORA_EDIT_DELIVERY_REQUIRES_REVIEW");
+   }
+   patch.productsTotal=plan.productsTotal;
+   patch.cart=plan.cart.map(row=>({variant_id:row.variant_id,quantity:row.quantity,unit_price:row.sale_price}));
+   if(next.channel==="private_tripoli"){
+    patch.deliveryCharge=plan.shippingFee;
+    patch.collectionTotal=plan.cashCollectionTotal;
+   }
+  }
   return {state:"dry_run_ready",reason:null,result:{previewOnly:true},patch};
  }
  if(editOrder&&classification.target==="address")return review("INVALID_ADDRESS");

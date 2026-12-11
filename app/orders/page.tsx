@@ -31,6 +31,8 @@ export default function OrdersPage() {
 
   const [editCart, setEditCart] = useState<any[]>([]);
   const [managedProductsTotal, setManagedProductsTotal] = useState("");
+  const [managedMayarCollection, setManagedMayarCollection] = useState("");
+  const [managedPrivateCollection, setManagedPrivateCollection] = useState("");
   const [managedDestination, setManagedDestination] = useState({cityId:"",areaId:"",address:"",deliveryCharge:""});
   const [managedCities,setManagedCities] = useState<Array<{id:string;name:string}>>([]);
   const [managedAreas,setManagedAreas] = useState<Array<{id:string;name:string;city_id:string}>>([]);
@@ -399,6 +401,8 @@ export default function OrdersPage() {
   function openEdit(order: any) {
     setEditOrder(order);
     setManagedProductsTotal(String(order.total_amount ?? ""));
+    setManagedMayarCollection("");
+    setManagedPrivateCollection(String(Number(order.total_amount??0)+Number(order.shipping_fee??0)));
     setManagedDestination({
       cityId:order.customers?.city_id??"",areaId:order.customers?.area_id??"",
       address:order.customers?.address??"",deliveryCharge:String(order.shipping_fee??0),
@@ -658,11 +662,22 @@ export default function OrdersPage() {
           const area=managedAreas.find(area=>area.id===managedDestination.areaId&&area.city_id===managedDestination.cityId);
           if(!area){setMessage("اختر مدينة ومنطقة متطابقتين");return;}
           patch.cityId=managedDestination.cityId;patch.areaId=managedDestination.areaId;
+          if(!editOrder.courier_id&&managedMayarCollection.trim()!==""){
+            const collection=Number(managedMayarCollection);
+            if(!Number.isFinite(collection)||collection<0){setMessage("مبلغ التحصيل غير صالح");return;}
+            patch.mayarCollectionTotal=collection;
+          }
         }
         if(managedDestination.address!==(buyer?.address??""))patch.address=managedDestination.address||null;
         const delivery=Number(managedDestination.deliveryCharge);
-        if(editOrder.courier_id&&delivery!==Number(editOrder.shipping_fee??0))patch.deliveryCharge=delivery;
-        if(editOrder.courier_id&&(patch.deliveryCharge!==undefined||patch.productsTotal!==undefined))patch.collectionTotal=productsTotal+delivery;
+        if(editOrder.courier_id&&delivery!==Number(editOrder.shipping_fee??0)){
+          const collection=Number(managedPrivateCollection);
+          if(managedPrivateCollection.trim()===""||!Number.isFinite(collection)||Math.abs(productsTotal+delivery-collection)>0.00001){
+            setMessage("مبلغ التحصيل يجب أن يطابق مجموع المنتجات ورسوم التوصيل.");return;
+          }
+          patch.deliveryCharge=delivery;patch.collectionTotal=collection;
+        }
+        if(editOrder.courier_id&&patch.deliveryCharge===undefined&&patch.productsTotal!==undefined)patch.collectionTotal=productsTotal+delivery;
         if (Object.keys(patch).length) await mutateManagedOrder(editOrder, patch);
         setEditOrder(null);
         setEditCart([]);
@@ -2462,6 +2477,12 @@ export default function OrdersPage() {
                   </select>
                   <input className="rounded-xl bg-neutral-800 p-4" placeholder="العنوان بالتفصيل" value={managedDestination.address}
                     onChange={e=>setManagedDestination({...managedDestination,address:e.target.value})} />
+                  {!editOrder.courier_id && (managedDestination.cityId!==editOrder.customers?.city_id ||
+                      managedDestination.areaId!==editOrder.customers?.area_id) && (
+                    <input aria-label="مبلغ تحصيل المعيار الجديد" className="rounded-xl bg-neutral-800 p-4" type="number" min="0" step="0.01"
+                      placeholder="مبلغ تحصيل جديد عند تغيّر رسوم المعيار (اختياري)" value={managedMayarCollection}
+                      onChange={e=>setManagedMayarCollection(e.target.value)} />
+                  )}
                 </>}
                 <input className="rounded-xl bg-neutral-800 p-4" placeholder="رابط Messenger" value={editMetaLink} onChange={(e) => setEditMetaLink(e.target.value)} />
                 <input className="rounded-xl bg-neutral-800 p-4" placeholder="رابط WhatsApp" value={editWhatsappLink} onChange={(e) => setEditWhatsappLink(e.target.value)} />
@@ -2679,7 +2700,13 @@ export default function OrdersPage() {
                         <input aria-label="رسوم التوصيل المحصلة" type="number" min="0" step="0.01" value={managedDestination.deliveryCharge}
                           onChange={e=>setManagedDestination({...managedDestination,deliveryCharge:e.target.value})}
                           className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2" />
-                        <span className="block">المبلغ المطلوب تحصيله: {Number(managedProductsTotal)+Number(managedDestination.deliveryCharge)} د.ل</span>
+                        {Number(managedDestination.deliveryCharge)!==Number(editOrder.shipping_fee??0) ? (
+                          <label className="mt-2 block">المبلغ المعتمد للتحصيل
+                            <input type="number" min="0" step="0.01" value={managedPrivateCollection}
+                              onChange={e=>setManagedPrivateCollection(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2" />
+                          </label>
+                        ) : <span className="block">المبلغ المطلوب تحصيله: {Number(managedProductsTotal)+Number(managedDestination.deliveryCharge)} د.ل</span>}
                       </>}
                     </label>
                   )}

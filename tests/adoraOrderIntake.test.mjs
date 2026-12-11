@@ -11,6 +11,8 @@ test("outgoing edit commands distinguish full cart, phone and destination withou
   });
   assert.equal(classifyAdoraEcho("تعديل\nالإجمالي 240 د\nA01/xl").total,240);
   assert.deepEqual(classifyAdoraEcho("تعديل\n0914456789"),{kind:"modify",target:"phone"});
+  assert.deepEqual(classifyAdoraEcho("تعديل\n0914456789\n0923456789",{includeAddressContext:true}),
+    {kind:"modify",target:"phone",phone:"0914456789",phone2:"0923456789"});
   assert.deepEqual(classifyAdoraEcho("تعديل\nتاجوراء"),{kind:"modify",target:"address"});
   assert.equal(classifyAdoraEcho("تعديل\nA01/xl/0").kind,"review");
 });

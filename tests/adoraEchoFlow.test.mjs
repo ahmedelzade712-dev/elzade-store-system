@@ -6,6 +6,7 @@ import { createGraphClient } from "../supabase/functions/_shared/adoraOrderGraph
 import { processNextEcho, cleanCompletedEchoLabels, removePurgedEchoLabel } from "../supabase/functions/_shared/adoraOrderWorker.mjs";
 import { formatInstagramOrderSuccess } from "../supabase/functions/_shared/adoraTelegram.mjs";
 import { classifyAdoraEcho } from "../supabase/functions/_shared/adoraOrderIntake.mjs";
+import { prepareSalePreview } from "../supabase/functions/_shared/adoraOrderPreview.mjs";
 
 const pageId = "100";
 const psid = "200";
@@ -814,4 +815,76 @@ test("an eligible total creates a fresh order after the verified predecessor lea
     assert.equal(fixture.event.state,"completed",fixture.event.reason);
     assert.equal(plans,1);
   }
+});
+
+test("same-carrier address changes reconcile a different fee without changing the agreed collection", async () => {
+  const products=[{variant_id:"variant",quantity:2,product_variants:{sale_price:100,cost_price:30}}];
+  const data={
+    cities:[
+      {id:"tripoli",name:"طرابلس (خاصة)",is_active:true},
+      {id:"benghazi",name:"بنغازي",is_active:true,mayar_zone_id:2},
+      {id:"misrata",name:"مصراتة .",is_active:true,mayar_zone_id:3},
+    ],
+    areas:[
+      {id:"far",city_id:"tripoli",name:"الفرناج",is_active:true},
+      {id:"khal",city_id:"tripoli",name:"الخله",is_active:true},
+      {id:"lithi",city_id:"benghazi",name:"الليثي",is_active:true,mayar_subzone_id:4},
+      {id:"island",city_id:"misrata",name:"الجزيرة",is_active:true,mayar_subzone_id:5},
+      {id:"misrata-default",city_id:"misrata",name:"مصراتة",is_active:true,mayar_subzone_id:6},
+    ],
+  };
+  for(const scenario of [
+    {city:"طرابلس (خاصة)",area:"الفرناج",address:"الخلة",fee:15,target:"khal",productsTotal:175,collectionTotal:195},
+    {city:"بنغازي",area:"الليثي",address:"مصراتة الجزيرة",fee:0,target:"island",productsTotal:185},
+  ]){
+    const text="تعديل\n"+scenario.address;
+    const event={mid:"edit",page_id:pageId,psid,sent_at:sent,classification:classifyAdoraEcho(text)};
+    const graph={request:async()=>({id:pageId}),readConversation:async()=>({historyComplete:true,
+      messages:[{id:event.mid,from:{id:pageId},created_time:sent,message:text}]})};
+    const db=fakeDb(data,()=>assert.fail("preview cannot mutate"));
+    const editOrder={total_amount:180,shipping_fee:scenario.fee,mayar_shipping_included:false,
+      customers:{cities:{name:scenario.city},areas:{name:scenario.area}},order_items:products,
+      mayar_shipment_code:scenario.fee===0?"MAY43":null};
+    const preview=await prepareSalePreview({db,graph,event,editOrder,includeOrder:true});
+    assert.equal(preview.state,"dry_run_ready",scenario.address+": "+preview.reason);
+    assert.equal(preview.patch.areaId,scenario.target);
+    assert.equal(preview.patch.productsTotal,scenario.productsTotal);
+    assert.equal(preview.patch.collectionTotal,scenario.collectionTotal);
+    assert.equal(preview.patch.cart.reduce((sum,row)=>sum+row.unit_price*row.quantity,0),scenario.productsTotal);
+    assert.equal(Object.hasOwn(preview.patch,"mayar_shipment_code"),false);
+  }
+});
+
+test("confirmed Mayar cancellation removes only the original tracked Messenger label and makes no carrier call", async () => {
+  const original={mid:"mayar-sale",page_id:pageId,psid,state:"completed",order_id:"order",
+    label_id:"115",label_code:"765432",shipment_confirmed_at:"2026-11-29T10:16:00Z"};
+  const cancellation={mid:"cancel",page_id:pageId,psid,sent_at:"2026-11-29T10:20:00Z",
+    classification:{kind:"cancel"},state:"received"};
+  const rows=[original,cancellation];
+  let purges=0;
+  const db=fakeDb({adora_order_echo_inbox:rows},(method,args)=>{
+    if(method==="adora_claim_echo_once"){
+      if(cancellation.state!=="received")return {data:[]};
+      Object.assign(cancellation,{state:"processing",claim_token:"claim"});
+      return {data:[structuredClone(cancellation)]};
+    }
+    if(method==="adora_reserve_label_removal")return reserveTestLabel(rows,args);
+    assert.equal(method,"adora_cancel_echo_order");
+    assert.equal(args.p_sale_mid,"last-edit");
+    purges++;
+    Object.assign(original,{state:"purged",order_id:null});
+    return {data:{cancelledSaleMid:original.mid,carrierCancellation:"owner_managed",mayarShipment:{code:"765432"}}};
+  });
+  const removed=[];
+  const graph={request:async()=>({id:pageId}),readConversation:async()=>({historyComplete:true,messages:[
+    {id:cancellation.mid,from:{id:pageId},created_time:cancellation.sent_at,message:"تم الغي الطلب"},
+    {id:"last-edit",from:{id:pageId},created_time:"2026-11-29T10:18:00Z",message:"تعديل\n0914456789"},
+  ]}),async removeOrderLabel(input){removed.push(input);}};
+  const options={db,graph,pageId,psid,mid:cancellation.mid,createOrders:true,
+    sendMayar:()=>assert.fail("cancellation must not call Mayar"),notify:()=>assert.fail("no success alert")};
+  assert.equal(await processNextEcho(options),true);
+  assert.equal(await processNextEcho(options),false);
+  assert.equal(cancellation.state,"completed");
+  assert.equal(purges,1);
+  assert.deepEqual(removed,[{psid,labelId:"115",orderCode:"765432"}]);
 });

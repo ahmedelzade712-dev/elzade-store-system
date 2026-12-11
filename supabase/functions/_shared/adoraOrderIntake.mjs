@@ -92,18 +92,27 @@ export function classifyAdoraEcho(text, options) {
   if(!command)return classifySaleText(text,options);
   const body=command[1].trim();
   if(!body||body.length>4096)return {kind:"review",reason:"INVALID_MODIFICATION_COMMAND"};
-  const phone=body.replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660))
-    .replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[\s-]+/g,"");
-  if(/^09\d{8}$/.test(phone))return {kind:"modify",target:"phone",...(options?.includeAddressContext?{phone}:{})};
+  const phones=body.replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660))
+    .replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0))
+    .split(/[,،\r\n]+/u).map(value=>value.replace(/[\s-]+/g,""));
+  if(phones.length<=2&&phones.every(phone=>/^09\d{8}$/.test(phone))&&new Set(phones).size===phones.length){
+    const [phone,phone2]=phones;
+    return {kind:"modify",target:"phone",...(options?.includeAddressContext?{phone,...(phone2?{phone2}:{})}:{})};
+  }
   if(/(?:^|[\s#])[A-Za-z][0-9]{2,}\s*\//u.test(body)){
     const explicit=totalKeyword.test(normalizeTotalKeywords(body));
     const sale=classifySaleText(explicit?body:"الاجمالي 0 دينار\n"+body,{includeAddressContext:true});
     if(sale.kind!=="candidate"||sale.selection||sale.addressText)return {kind:"review",reason:"INVALID_MODIFICATION_PRODUCTS"};
     return {kind:"modify",target:"products",items:sale.items,...(explicit?{total:sale.total}:{})};
   }
-  if(!/^[\p{Script=Arabic}\p{N}\s()،.\-]+$/u.test(body)||!/\p{Script=Arabic}/u.test(body)||
-    totalKeyword.test(normalizeTotalKeywords(body)))return {kind:"review",reason:"INVALID_MODIFICATION_COMMAND"};
-  return {kind:"modify",target:"address",...(options?.includeAddressContext?{addressText:body}:{})};
+  const lines=body.split(/\r?\n/u);
+  const totalLines=lines.filter(line=>totalKeyword.test(normalizeTotalKeywords(line)));
+  if(totalLines.length>1)return {kind:"review",reason:"INVALID_MODIFICATION_COMMAND"};
+  const amount=totalLines.length?classifySaleText(totalLines[0]+"\nA00/M"):null;
+  const address=lines.filter(line=>line!==totalLines[0]).join("\n").trim();
+  if((amount&&amount.kind!=="candidate")||!/^[\p{L}\p{M}\p{N}\s()،,.:\-]+$/u.test(address)||
+    !/\p{Script=Arabic}/u.test(address))return {kind:"review",reason:"INVALID_MODIFICATION_COMMAND"};
+  return {kind:"modify",target:"address",...(amount?{total:amount.total}:{}),...(options?.includeAddressContext?{addressText:address}:{})};
 }
 
 export function collectInstagramOrderEchoes(payload,businessId,pilotIgsid) {

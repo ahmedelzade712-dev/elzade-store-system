@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     if (!profile?.is_active || (profile.role !== "admin" && !profile.store_id)) {
       return NextResponse.json({ ok: false, error: "ADORA_MUTATION_FORBIDDEN" }, { status: 403 });
     }
-    const scoped = supabaseAdmin.from("orders").select("courier_id,customers(cities(name),areas(name))")
+    const scoped = supabaseAdmin.from("orders").select("courier_id,total_amount,mayar_shipping_included,customers(cities(name),areas(name))")
       .eq("id", body.id).eq("adora_mutation_revision", body.revision);
     const [destination, current] = await Promise.all([
       supabaseAdmin.from("areas").select("name,cities!inner(name,is_active)")
@@ -44,13 +44,25 @@ export async function POST(request: Request) {
       (profile.role === "admin" ? scoped : scoped.eq("store_id", profile.store_id)).maybeSingle(),
     ]);
     const row = destination.data as unknown as { name: string; cities: { name: string } } | null;
-    const order = current.data as unknown as { courier_id: string | null; customers: { cities: { name: string }; areas: { name: string } } } | null;
+    const order = current.data as unknown as { courier_id: string | null; total_amount: number | null; mayar_shipping_included: boolean; customers: { cities: { name: string }; areas: { name: string } } } | null;
     const rate = row && shippingRate({ city: row.cities.name, area: row.name });
     const original = order?.customers && shippingRate({ city: order.customers.cities?.name, area: order.customers.areas?.name });
     if (destination.error || current.error || !order || rate?.kind !== "matched" || original?.kind !== "matched" ||
-        rate.channel !== original.channel || (rate.channel === "mayar" && rate.fee !== original.fee)) {
+        typeof rate.fee !== "number" || typeof original.fee !== "number" ||
+        rate.channel !== original.channel) {
       return NextResponse.json({ ok: false, error: "ADORA_EDIT_DELIVERY_REQUIRES_REVIEW" }, { status: 409 });
     }
+    if (rate.channel === "mayar" && rate.fee !== original.fee) {
+      const products = Number(body.patch.productsTotal ?? order.total_amount);
+      const collection = body.patch.mayarCollectionTotal ?? (Number(order.total_amount)+original.fee);
+      if (order.mayar_shipping_included || typeof collection !== "number" || !Number.isFinite(collection) ||
+          Math.abs(products+rate.fee-collection)>0.00001) {
+        return NextResponse.json({ ok: false, error: "ADORA_EDIT_DELIVERY_REQUIRES_REVIEW" }, { status: 409 });
+      }
+    } else if (body.patch.mayarCollectionTotal !== undefined) {
+      return NextResponse.json({ ok: false, error: "INVALID_ADORA_COLLECTION_TOTAL" }, { status: 400 });
+    }
+    delete body.patch.mayarCollectionTotal;
   }
   const { data, error } = await supabaseAdmin.rpc("adora_mutate_managed_order", {
     p_order_id: body.id, p_actor: user.id, p_expected_revision: body.revision, p_patch: body.patch,

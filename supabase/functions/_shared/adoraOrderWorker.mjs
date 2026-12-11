@@ -52,7 +52,7 @@ async function editablePredecessor(db,event){
     :latest;
   if(owner.state==="purged")return {};
   if(!owner.order_id||!["completed","review"].includes(owner.state))return {reason:"ADORA_PREVIOUS_ORDER_UNRESOLVED"};
-  const order=await read(db.from("orders").select("id,status,printed_at,store_id,total_amount,shipping_fee,courier_id,mayar_shipping_included,adora_mutation_revision,customers(cities(name),areas(name)),order_items(variant_id,quantity)")
+  const order=await read(db.from("orders").select("id,status,printed_at,store_id,total_amount,shipping_fee,courier_id,mayar_shipping_included,adora_mutation_revision,customers(cities(name),areas(name)),order_items(variant_id,quantity,product_variants(sale_price,cost_price))")
     .eq("id",owner.order_id).single(),"ORDER_HISTORY_FAILED");
   if(!order)return {reason:"ADORA_EDIT_TARGET_NOT_VERIFIED"};
   return order.status==="new"&&!order.printed_at?{order}:{closedOrderId:order.printed_at?order.id:null};
@@ -138,13 +138,11 @@ export async function processNextEcho({ db, graph = null, graphFactory = null, p
             (await graphClient.request("me", { fields: "id" })).id !== event.page_id) {
           throw Error("META_TOKEN_PAGE_MISMATCH");
         }
-        if (!await reserveRemoval(db, event, sale.mid)) {
-          await finish("review", "LABEL_REMOVAL_ALREADY_ATTEMPTED", stage);
-          return true;
+        if (await reserveRemoval(db, event, sale.mid)) {
+          await graphClient.removeOrderLabel({ psid, labelId: sale.label_id, orderCode: sale.label_code });
+          await read(pilotRows(db.from(INBOX).update({ label_removed_at: new Date().toISOString() }), event)
+            .eq("mid", sale.mid), "CANCELLATION_LABEL_UPDATE_FAILED");
         }
-        await graphClient.removeOrderLabel({ psid, labelId: sale.label_id, orderCode: sale.label_code });
-        await read(pilotRows(db.from(INBOX).update({ label_removed_at: new Date().toISOString() }), event)
-          .eq("mid", sale.mid), "CANCELLATION_LABEL_UPDATE_FAILED");
       }
       await finish("completed", null, null, result);
       return true;

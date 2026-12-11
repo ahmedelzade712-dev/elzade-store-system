@@ -11,8 +11,11 @@ declare
   edit_claim uuid := gen_random_uuid();
   cancel_claim uuid := gen_random_uuid();
   private_order uuid := gen_random_uuid();
+  mayar_order uuid := gen_random_uuid();
+  shipment_expense uuid := gen_random_uuid();
   city uuid := gen_random_uuid();
   area uuid := gen_random_uuid();
+  higher_fee_area uuid := gen_random_uuid();
   patch jsonb;
   result jsonb;
 begin
@@ -100,6 +103,7 @@ begin
   end if;
   insert into cities values(city,'طرابلس (خاصة)',true,null);
   insert into areas values(area,city,'تاجوراء',true,null);
+  insert into areas values(higher_fee_area,city,'الخله',true,null);
   insert into orders(id,status,adora_echo_managed,store_id,customer_id,courier_id,order_code,total_amount,total_cost,shipping_fee,
     mayar_status,mayar_parcel_type,mayar_bank_transfer_amount,mayar_bank_transfer_recorded)
   values(private_order,'new',true,store,customer,gen_random_uuid(),'A101',90,30,15,'pending','full_delivery',0,false);
@@ -115,10 +119,70 @@ begin
     raise exception 'address edit failed';
   end if;
   insert into adora_order_echo_inbox(mid,psid,sent_at,state,claim_token,classification)
+    values('fee-edit','private-customer',now()+interval '90 seconds','processing',edit_claim,'{"kind":"modify"}');
+  perform adora_apply_claimed_order_edit('page','fee-edit',edit_claim,private_order,actor,1,
+    jsonb_build_object('cityId',city,'areaId',higher_fee_area,'address','الخلة',
+      'deliveryCharge',20,'collectionTotal',105,'productsTotal',85,
+      'cart',jsonb_build_array(jsonb_build_object('variant_id',old_variant,'quantity',1,'unit_price',85))));
+  if not exists(select 1 from orders o join customers c on c.id=o.customer_id
+    where o.id=private_order and c.area_id=higher_fee_area and o.total_amount=85 and o.shipping_fee=20) then
+    raise exception 'fee change did not preserve total collection';
+  end if;
+  insert into adora_order_echo_inbox(mid,psid,sent_at,state,claim_token,classification)
     values('cancel','private-customer',now()+interval '2 minutes','processing',cancel_claim,'{"kind":"cancel"}');
-  result := adora_cancel_echo_order('page','cancel',cancel_claim,'address-edit');
+  result := adora_cancel_echo_order('page','cancel',cancel_claim,'fee-edit');
   if result->>'cancelledSaleMid' <> 'private-sale' or exists(select 1 from orders where id=private_order) then
     raise exception 'cancellation did not follow the edit to its order-owning MID';
   end if;
+  insert into orders(id,status,adora_echo_managed,store_id,customer_id,order_code,total_amount,total_cost,
+    mayar_status,mayar_parcel_type,mayar_bank_transfer_amount,mayar_bank_transfer_recorded,mayar_shipment_code,mayar_shipment_id)
+  values(mayar_order,'new',true,store,customer,'A102',180,60,'sent','full_delivery',0,false,'MAY43',43);
+  insert into order_items values(mayar_order,old_variant,2,90,30);
+  insert into financial_transactions(id,store_id,order_id,transaction_type,direction,category,amount,source_key)
+    values(shipment_expense,store,mayar_order,'expense','debit','shipping',25,'order:'||mayar_order||':mayar_included_shipping');
+  insert into adora_order_echo_inbox(order_id,mid,psid,sent_at,state,classification,shipment_started_at,shipment_confirmed_at,result)
+    values(mayar_order,'mayar-sale','mayar-customer',now(),'completed','{"kind":"candidate"}',now(),now(),
+      '{"labelAttachment":{"state":"confirmed","labelId":"155"}}');
+  insert into adora_order_echo_inbox(mid,psid,sent_at,state,claim_token,classification)
+    values('mayar-edit','mayar-customer',now()+interval '1 minute','processing',edit_claim,'{"kind":"modify"}');
+  perform adora_apply_claimed_order_edit('page','mayar-edit',edit_claim,mayar_order,actor,0,'{"phone":"0914444444"}');
+  if not exists(select 1 from orders where id=mayar_order and mayar_shipment_id=43 and mayar_shipment_code='MAY43') then
+    raise exception 'edit replaced the existing shipment';
+  end if;
+  insert into adora_order_echo_inbox(mid,psid,sent_at,state,claim_token,classification)
+    values('mayar-cancel','mayar-customer',now()+interval '2 minutes','processing',cancel_claim,'{"kind":"cancel"}');
+  update orders set printed_at=now() where id=mayar_order;
+  begin
+    perform adora_cancel_echo_order('page','mayar-cancel',cancel_claim,'mayar-edit');
+    raise exception 'printed order cancelled';
+  exception when raise_exception then
+    if sqlerrm <> 'CANCELLATION_ORDER_REQUIRES_REVIEW' then raise; end if;
+  end;
+  update orders set printed_at=null where id=mayar_order;
+  update adora_order_echo_inbox set shipment_confirmed_at=null where mid='mayar-sale';
+  begin
+    perform adora_cancel_echo_order('page','mayar-cancel',cancel_claim,'mayar-edit');
+    raise exception 'uncertain shipment order cancelled';
+  exception when raise_exception then
+    if sqlerrm <> 'CANCELLATION_ORDER_REQUIRES_REVIEW' then raise; end if;
+  end;
+  update adora_order_echo_inbox set shipment_confirmed_at=now() where mid='mayar-sale';
+  result := adora_cancel_echo_order('page','mayar-cancel',cancel_claim,'mayar-edit');
+  if result->>'cancelledSaleMid' <> 'mayar-sale' or result->>'carrierCancellation' <> 'owner_managed' or
+    result->'mayarShipment'->>'shipmentCode' <> 'MAY43' or result->'mayarShipment'->>'shipmentId' <> '43'
+    or exists(select 1 from orders where id=mayar_order)
+    or not exists(select 1 from adora_order_echo_inbox e where mid='mayar-sale' and e.result->'labelAttachment'->>'labelId'='155')
+    or (select count(*) from financial_transactions where reversed_transaction_id=shipment_expense and direction='credit' and amount=25)<>1
+    then raise exception 'confirmed Mayar cancellation invariants failed'; end if;
+  perform adora_cancel_echo_order('page','mayar-cancel',cancel_claim,'mayar-edit');
+  if (select count(*) from inventory_return_guards where return_key like '%:'||mayar_order||':%')<>1 then
+    raise exception 'Mayar cancellation restored stock more than once'; end if;
+  perform mayar_apply_status_batch(jsonb_build_array(jsonb_build_object(
+    'id',mayar_order,'shipment_id',43,'expected_store',store,'expected_total',180,
+    'expected_parcel','full_delivery','expected_bank_recorded',false,'expected_adora_mutation_revision',1,
+    'mark_delivered',true,'transactions',jsonb_build_array(jsonb_build_object('order_id',mayar_order,'amount',180,'source_key','late-carrier-credit')))));
+  if exists(select 1 from orders where id=mayar_order) or
+    exists(select 1 from financial_transactions where source_key='late-carrier-credit') then
+    raise exception 'late carrier synchronization changed a cancelled order'; end if;
 end;
 $$;
